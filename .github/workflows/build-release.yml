@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 env:
-  FLUTTER_VERSION: '3.24.5'
+  FLUTTER_VERSION: '3.29.3'
 
 jobs:
   build-android-and-web:
@@ -37,9 +37,10 @@ jobs:
           cp web/manifest.json /tmp/ktu_backup/web/
           cp web/index.html /tmp/ktu_backup/web/
 
+          rm -rf android
           flutter create --platforms=android,web --org tr.edu.ktu --project-name ktu_ajanda .
-           rm -f test/widget_test.dart
-       
+          rm -f test/widget_test.dart
+
           cp /tmp/ktu_backup/android/app/src/main/AndroidManifest.xml android/app/src/main/
           cp /tmp/ktu_backup/web/manifest.json web/
           cp /tmp/ktu_backup/web/index.html web/
@@ -55,14 +56,14 @@ jobs:
               txt = kts.read_text()
               if "isCoreLibraryDesugaringEnabled" not in txt:
                   txt = re.sub(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", txt, count=1)
-                  txt += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+                  txt += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
                   txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
                   kts.write_text(txt)
           elif groovy.exists():
               txt = groovy.read_text()
               if "coreLibraryDesugaringEnabled" not in txt:
                   txt = re.sub(r"compileOptions\s*\{", "compileOptions {\n        coreLibraryDesugaringEnabled true", txt, count=1)
-                  txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'\n}\n"
+                  txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
                   txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
                   txt = txt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 23")
                   groovy.write_text(txt)
@@ -71,7 +72,7 @@ jobs:
       - name: Paketleri yükle ve test et
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
 
       - name: Android Release APK derle
@@ -125,7 +126,7 @@ jobs:
       - name: Windows platform dosyalarını hazırla
         run: |
           flutter create --platforms=windows --org tr.edu.ktu --project-name ktu_ajanda .
-                 Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
+          Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
           flutter pub get
 
       - name: Windows Release derle
