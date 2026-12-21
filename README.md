@@ -1,0 +1,2 @@
+# ktu-ajanda
+Just learn
