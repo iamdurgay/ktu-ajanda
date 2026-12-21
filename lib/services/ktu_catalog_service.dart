@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -109,7 +110,7 @@ class KtuCatalogService {
         );
       }
 
-      final body = response.body;
+            final body = utf8.decode(response.bodyBytes, allowMalformed: true);
       final programTitle = extractProgramTitle(body) ??
           SupabaseConfig.defaultDepartment;
       final parsedSemesters = extractSemestersFromHtml(body, sourceUrl: url);
