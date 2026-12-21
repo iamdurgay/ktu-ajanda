@@ -1,0 +1,478 @@
+﻿import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/theme/ktu_theme.dart';
+import '../../models/semester.dart';
+import '../../services/notification_service.dart';
+import '../../state/app_state.dart';
+import '../../widgets/ktu_cards.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _catalogUrlController;
+  bool _fetchingCatalog = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _catalogUrlController = TextEditingController(
+      text: context.read<AppState>().catalogUrl,
+    );
+  }
+
+  @override
+  void dispose() {
+    _catalogUrlController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetchCatalog() async {
+    setState(() => _fetchingCatalog = true);
+    try {
+      final result = await context
+          .read<AppState>()
+          .syncFromKtuCatalog(_catalogUrlController.text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _fetchingCatalog = false);
+    }
+  }
+
+  Future<void> _openSemesterDialog({Semester? existing}) async {
+    final saved = await showDialog<Semester>(
+      context: context,
+      builder: (_) => _SemesterDialog(existing: existing),
+    );
+    if (saved != null && mounted) {
+      await context.read<AppState>().saveSemester(saved);
+    }
+  }
+
+  Future<void> _sendTestNotification() async {
+    final ok = await context.read<AppState>().sendTestNotification();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Test bildirimi gönderildi!'
+              : NotificationService.instance.isSupported
+                  ? 'Bildirim izni verilmedi. Cihaz ayarlarından izin verin.'
+                  : 'Yerel bildirimler Android/iOS/macOS/Linux cihazlarda desteklenir.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final dateFmt = DateFormat('d MMM yyyy', 'tr_TR');
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ayarlar')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          // Hesap ve Bulut
+          const SectionHeader(title: 'Hesap ve Senkronizasyon'),
+          const SizedBox(height: 10),
+          MinimalCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      state.isCloudActive
+                          ? Icons.cloud_done_outlined
+                          : Icons.phonelink_outlined,
+                      color: state.isCloudActive
+                          ? KtuColors.success
+                          : KtuColors.secondary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.isCloudActive
+                                ? (state.currentUser?.email ??
+                                    'Bulut Hesabı Aktif')
+                                : 'Yerel Demo Modu',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            state.isCloudActive
+                                ? 'Telefon ve bilgisayar arasında otomatik Supabase senkronizasyonu aktif.'
+                                : 'Veriler şu anda yalnızca bu cihazda tutuluyor. Bulut için Supabase anahtarlarını yapılandırın.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: state.busy ? null : () => state.refreshData(),
+                      icon: const Icon(Icons.sync_rounded, size: 17),
+                      label: const Text('Şimdi Eşitle'),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: KtuColors.danger,
+                      ),
+                      onPressed: () async {
+                        await state.signOut();
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.logout_rounded, size: 17),
+                      label: Text(
+                        state.isDemoMode ? 'Demo Modundan Çık' : 'Çıkış Yap',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          // KTÜ Katalog ve Dönemler
+          SectionHeader(
+            title: 'KTÜ Katalog ve Akademik Takvim',
+            subtitle: 'Güz ve Bahar yarıyıl tarihleri',
+            trailing: TextButton.icon(
+              onPressed: () => _openSemesterDialog(),
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Dönem Ekle'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          MinimalCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _catalogUrlController,
+                  decoration: const InputDecoration(
+                    labelText: 'KTÜ Katalog Bağlantısı',
+                    prefixIcon: Icon(Icons.link_rounded),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _fetchingCatalog ? null : _fetchCatalog,
+                  icon: _fetchingCatalog
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('KTÜ Katalogdan Çek / Güncelle'),
+                ),
+                if (state.lastCatalogMessage != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: KtuColors.secondary.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      state.lastCatalogMessage!,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                const Divider(),
+                ...state.semesters.map((sem) {
+                  final isActive = sem.id == state.activeSemester?.id;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Radio<String>(
+                      value: sem.id,
+                      groupValue: state.activeSemester?.id,
+                      onChanged: (id) {
+                        if (id != null) state.selectSemester(id);
+                      },
+                    ),
+                    title: Text(
+                      sem.name,
+                      style: TextStyle(
+                        fontWeight:
+                            isActive ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${dateFmt.format(sem.startDate)} – ${dateFmt.format(sem.endDate)} (${sem.totalWeeks} hafta)',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Düzenle',
+                          onPressed: () => _openSemesterDialog(existing: sem),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                        ),
+                        if (state.semesters.length > 1)
+                          IconButton(
+                            tooltip: 'Sil',
+                            onPressed: () => state.deleteSemester(sem.id),
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          // Bildirimler
+          const SectionHeader(title: 'Sınav Hatırlatıcı Bildirimleri'),
+          const SizedBox(height: 10),
+          MinimalCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: state.notificationsEnabled,
+                  onChanged: (val) => state.setNotificationsEnabled(val),
+                  title: const Text('Yerel Sınav Hatırlatıcıları'),
+                  subtitle: Text(
+                    NotificationService.instance.isSupported
+                        ? 'Sınavlardan 7, 3, 1 gün önce ve sınav günü bildirim gönderir.'
+                        : 'Bildirimler telefon (Android/iOS) uygulamanızda otomatik çalışır.',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _sendTestNotification,
+                  icon: const Icon(Icons.notifications_outlined, size: 18),
+                  label: const Text('Test Bildirimi Gönder'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          // Görünüm
+          const SectionHeader(title: 'Görünüm'),
+          const SizedBox(height: 10),
+          MinimalCard(
+            child: SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment<ThemeMode>(
+                  value: ThemeMode.light,
+                  label: Text('Açık'),
+                  icon: Icon(Icons.light_mode_outlined, size: 17),
+                ),
+                ButtonSegment<ThemeMode>(
+                  value: ThemeMode.dark,
+                  label: Text('Koyu'),
+                  icon: Icon(Icons.dark_mode_outlined, size: 17),
+                ),
+                ButtonSegment<ThemeMode>(
+                  value: ThemeMode.system,
+                  label: Text('Sistem'),
+                  icon: Icon(Icons.brightness_auto_outlined, size: 17),
+                ),
+              ],
+              selected: <ThemeMode>{state.themeMode},
+              onSelectionChanged: (s) => state.setThemeMode(s.first),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SemesterDialog extends StatefulWidget {
+  const _SemesterDialog({this.existing});
+
+  final Semester? existing;
+
+  @override
+  State<_SemesterDialog> createState() => _SemesterDialogState();
+}
+
+class _SemesterDialogState extends State<_SemesterDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _yearController;
+  late TermType _term;
+  late DateTime _start;
+  late DateTime _end;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _nameController = TextEditingController(
+      text: e?.name ?? '2026-2027 Güz Yarıyılı',
+    );
+    _yearController = TextEditingController(
+      text: e?.academicYear ?? '2026-2027',
+    );
+    _term = e?.term ?? TermType.guz;
+    _start = e?.startDate ?? DateTime(2026, 9, 21);
+    _end = e?.endDate ?? DateTime(2027, 1, 22);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _yearController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickStart() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _start,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+      locale: const Locale('tr', 'TR'),
+    );
+    if (picked != null) setState(() => _start = picked);
+  }
+
+  Future<void> _pickEnd() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _end.isBefore(_start) ? _start : _end,
+      firstDate: _start,
+      lastDate: DateTime(2035),
+      locale: const Locale('tr', 'TR'),
+    );
+    if (picked != null) setState(() => _end = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('d MMM yyyy', 'tr_TR');
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Dönem Ekle' : 'Dönemi Düzenle'),
+      content: SizedBox(
+        width: 400,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(labelText: 'Dönem Adı *'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Gerekli' : null,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _yearController,
+                      decoration:
+                          const InputDecoration(labelText: 'Akademik Yıl'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<TermType>(
+                      value: _term,
+                      decoration: const InputDecoration(labelText: 'Yarıyıl'),
+                      items: TermType.values
+                          .map(
+                            (t) => DropdownMenuItem<TermType>(
+                              value: t,
+                              child: Text(t.label),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (t) {
+                        if (t != null) setState(() => _term = t);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _pickStart,
+                      child: Text('Baş: ${fmt.format(_start)}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _pickEnd,
+                      child: Text('Bit: ${fmt.format(_end)}'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Vazgeç'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              Semester(
+                id: widget.existing?.id ?? '',
+                name: _nameController.text.trim(),
+                academicYear: _yearController.text.trim(),
+                term: _term,
+                startDate: _start,
+                endDate: _end,
+                isActive: widget.existing?.isActive ?? false,
+                sourceUrl: widget.existing?.sourceUrl,
+              ),
+            );
+          },
+          child: const Text('Kaydet'),
+        ),
+      ],
+    );
+  }
+}
