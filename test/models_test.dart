@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -71,8 +73,8 @@ void main() {
   group('KtuCatalogService', () {
     test('extracts Güz and Bahar ranges from HTML', () async {
       final mockClient = MockClient((_) async {
-        return http.Response(
-          '''
+        return http.Response.bytes(
+          utf8.encode('''
           <html>
             <head><title>Türk Dili ve Edebiyatı - KTÜ Katalog</title></head>
             <body>
@@ -80,8 +82,11 @@ void main() {
               <p>Bahar Yarıyılı: 08.02.2027 - 04.06.2027</p>
             </body>
           </html>
-          ''',
+          '''),
           200,
+          headers: const <String, String>{
+            'content-type': 'text/html; charset=utf-8',
+          },
         );
       });
 
