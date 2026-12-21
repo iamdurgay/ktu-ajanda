@@ -39,9 +39,8 @@ class _AuthScreenState extends State<AuthScreen> {
       _feedbackIsError = false;
     });
 
-    final String? msg;
     if (_isRegister) {
-      msg = await state.signUp(
+      final msg = await state.signUp(
         fullName: _fullNameController.text,
         email: _emailController.text,
         password: _passwordController.text,
@@ -54,7 +53,7 @@ class _AuthScreenState extends State<AuthScreen> {
         });
       }
     } else {
-      msg = await state.signIn(
+      final msg = await state.signIn(
         email: _emailController.text,
         password: _passwordController.text,
       );
