@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -38,7 +38,8 @@ jobs:
           cp web/index.html /tmp/ktu_backup/web/
 
           flutter create --platforms=android,web --org tr.edu.ktu --project-name ktu_ajanda .
-
+           rm -f test/widget_test.dart
+       
           cp /tmp/ktu_backup/android/app/src/main/AndroidManifest.xml android/app/src/main/
           cp /tmp/ktu_backup/web/manifest.json web/
           cp /tmp/ktu_backup/web/index.html web/
@@ -111,7 +112,7 @@ jobs:
 
   build-windows:
     name: Windows Desktop EXE
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
 
@@ -124,6 +125,7 @@ jobs:
       - name: Windows platform dosyalarını hazırla
         run: |
           flutter create --platforms=windows --org tr.edu.ktu --project-name ktu_ajanda .
+                 Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
           flutter pub get
 
       - name: Windows Release derle
