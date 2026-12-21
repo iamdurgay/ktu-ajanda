@@ -1,0 +1,162 @@
+name: KTÜ Ajanda Derleme ve Yayın (Android, Windows, Web)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.24.5'
+
+jobs:
+  build-android-and-web:
+    name: Android APK & Web/PWA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: 'stable'
+          cache: true
+
+      - name: Platform dosyalarını hazırla (özel ayarlar korunur)
+        run: |
+          mkdir -p /tmp/ktu_backup/android/app/src/main /tmp/ktu_backup/web
+          cp android/app/src/main/AndroidManifest.xml /tmp/ktu_backup/android/app/src/main/
+          cp web/manifest.json /tmp/ktu_backup/web/
+          cp web/index.html /tmp/ktu_backup/web/
+
+          flutter create --platforms=android,web --org tr.edu.ktu --project-name ktu_ajanda .
+
+          cp /tmp/ktu_backup/android/app/src/main/AndroidManifest.xml android/app/src/main/
+          cp /tmp/ktu_backup/web/manifest.json web/
+          cp /tmp/ktu_backup/web/index.html web/
+
+          # Android desugaring (flutter_local_notifications)
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+          if kts.exists():
+              txt = kts.read_text()
+              if "isCoreLibraryDesugaringEnabled" not in txt:
+                  txt = re.sub(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", txt, count=1)
+                  txt += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+                  txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+                  kts.write_text(txt)
+          elif groovy.exists():
+              txt = groovy.read_text()
+              if "coreLibraryDesugaringEnabled" not in txt:
+                  txt = re.sub(r"compileOptions\s*\{", "compileOptions {\n        coreLibraryDesugaringEnabled true", txt, count=1)
+                  txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'\n}\n"
+                  txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+                  txt = txt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 23")
+                  groovy.write_text(txt)
+          EOF
+
+      - name: Paketleri yükle ve test et
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Android Release APK derle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=""
+          if [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_ANON_KEY:-}" ]; then
+            DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
+          fi
+          flutter build apk --release $DART_DEFINES
+          cp build/app/outputs/flutter-apk/app-release.apk ktu-ajanda-android.apk
+
+      - name: Web / PWA derle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=""
+          if [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_ANON_KEY:-}" ]; then
+            DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
+          fi
+          flutter build web --release $DART_DEFINES
+          cd build/web && zip -r ../../ktu-ajanda-web.zip .
+
+      - name: Android APK yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ktu-ajanda-android
+          path: ktu-ajanda-android.apk
+
+      - name: Web PWA yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ktu-ajanda-web
+          path: ktu-ajanda-web.zip
+
+  build-windows:
+    name: Windows Desktop EXE
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: 'stable'
+          cache: true
+
+      - name: Windows platform dosyalarını hazırla
+        run: |
+          flutter create --platforms=windows --org tr.edu.ktu --project-name ktu_ajanda .
+          flutter pub get
+
+      - name: Windows Release derle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          $defines = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -and -not [string]::IsNullOrWhiteSpace($env:SUPABASE_ANON_KEY)) {
+            $defines += "--dart-define=SUPABASE_URL=$env:SUPABASE_URL"
+            $defines += "--dart-define=SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY"
+          }
+          flutter build windows --release @defines
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "ktu-ajanda-windows.zip" -Force
+
+      - name: Windows EXE paketini yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ktu-ajanda-windows
+          path: ktu-ajanda-windows.zip
+
+  release:
+    name: GitHub Release Yayınla
+    needs: [ build-android-and-web, build-windows ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/ktu-ajanda-android/ktu-ajanda-android.apk
+            artifacts/ktu-ajanda-windows/ktu-ajanda-windows.zip
+            artifacts/ktu-ajanda-web/ktu-ajanda-web.zip
