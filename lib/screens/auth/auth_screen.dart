@@ -1,4 +1,7 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/ktu_theme.dart';
@@ -17,18 +20,43 @@ class _AuthScreenState extends State<AuthScreen> {
   final _fullNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _otpController = TextEditingController();
 
   bool _isRegister = false;
   bool _obscurePassword = true;
+  bool _awaitingOtp = false;
+  String _pendingEmail = '';
+  int _resendSeconds = 0;
+  Timer? _resendTimer;
+
   String? _feedbackMessage;
   bool _feedbackIsError = false;
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _fullNameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _otpController.dispose();
     super.dispose();
+  }
+
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    setState(() => _resendSeconds = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds -= 1);
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -39,31 +67,95 @@ class _AuthScreenState extends State<AuthScreen> {
       _feedbackIsError = false;
     });
 
+    final email = _emailController.text.trim();
     if (_isRegister) {
-      final msg = await state.signUp(
+      final result = await state.signUp(
         fullName: _fullNameController.text,
-        email: _emailController.text,
+        email: email,
         password: _passwordController.text,
       );
       if (!mounted) return;
-      if (msg != null) {
+      if (result.requiresEmailVerification) {
+        _otpController.clear();
         setState(() {
-          _feedbackMessage = msg;
-          _feedbackIsError = !msg.startsWith('Kayıt başarılı');
+          _awaitingOtp = true;
+          _pendingEmail = email;
+          _feedbackMessage = result.message;
+          _feedbackIsError = false;
         });
-      }
-    } else {
-      final msg = await state.signIn(
-        email: _emailController.text,
-        password: _passwordController.text,
-      );
-      if (!mounted) return;
-      if (msg != null) {
+        _startResendCooldown();
+      } else if (!result.ok && result.message != null) {
         setState(() {
-          _feedbackMessage = msg;
+          _feedbackMessage = result.message;
           _feedbackIsError = true;
         });
       }
+    } else {
+      final result = await state.signIn(
+        email: email,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      if (result.requiresEmailVerification) {
+        _otpController.clear();
+        setState(() {
+          _awaitingOtp = true;
+          _pendingEmail = email;
+          _feedbackMessage = result.message;
+          _feedbackIsError = true;
+        });
+      } else if (!result.ok && result.message != null) {
+        setState(() {
+          _feedbackMessage = result.message;
+          _feedbackIsError = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _verifyOtp() async {
+    final code = _otpController.text.trim();
+    if (code.length != 6) {
+      setState(() {
+        _feedbackMessage = 'Lütfen e-postana gelen 6 haneli kodu eksiksiz gir.';
+        _feedbackIsError = true;
+      });
+      return;
+    }
+
+    setState(() {
+      _feedbackMessage = null;
+      _feedbackIsError = false;
+    });
+
+    final err = await context.read<AppState>().verifySignupOtp(
+          email: _pendingEmail,
+          token: code,
+        );
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _feedbackMessage = err;
+        _feedbackIsError = true;
+      });
+    }
+  }
+
+  Future<void> _resendOtp() async {
+    if (_resendSeconds > 0 || _pendingEmail.isEmpty) return;
+    final err = await context.read<AppState>().resendSignupOtp(_pendingEmail);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _feedbackMessage = err;
+        _feedbackIsError = true;
+      });
+    } else {
+      setState(() {
+        _feedbackMessage = 'Yeni 6 haneli doğrulama kodu gönderildi.';
+        _feedbackIsError = false;
+      });
+      _startResendCooldown();
     }
   }
 
@@ -149,8 +241,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           Expanded(
                             child: Text(
                               'Bulut bağlantısı (Supabase) anahtarları henüz tanımlanmamış. '
-                              'Şimdi Yerel Demo Modu ile tüm özellikleri hemen deneyebilirsiniz. '
-                              'Anahtarları eklediğinizde telefon ve bilgisayarınız otomatik senkronize olur.',
+                              'Şimdi Yerel Demo Modu ile tüm özellikleri hemen deneyebilirsiniz.',
                               style: TextStyle(fontSize: 12.5, height: 1.45),
                             ),
                           ),
@@ -161,161 +252,9 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                   MinimalCard(
                     padding: const EdgeInsets.all(22),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SegmentedButton<bool>(
-                            segments: const [
-                              ButtonSegment<bool>(
-                                value: false,
-                                label: Text('Giriş Yap'),
-                                icon: Icon(Icons.login_rounded, size: 18),
-                              ),
-                              ButtonSegment<bool>(
-                                value: true,
-                                label: Text('Kayıt Ol'),
-                                icon: Icon(Icons.person_add_outlined, size: 18),
-                              ),
-                            ],
-                            selected: <bool>{_isRegister},
-                            onSelectionChanged: (set) {
-                              setState(() {
-                                _isRegister = set.first;
-                                _feedbackMessage = null;
-                              });
-                            },
-                          ),
-                          const SizedBox(height: 20),
-                          if (_isRegister) ...[
-                            TextFormField(
-                              controller: _fullNameController,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Ad Soyad',
-                                prefixIcon: Icon(Icons.person_outline_rounded),
-                              ),
-                              validator: (v) =>
-                                  _isRegister && (v == null || v.trim().isEmpty)
-                                      ? 'Lütfen adınızı girin'
-                                      : null,
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          TextFormField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: 'E-posta',
-                              hintText: 'ogrenci@ktu.edu.tr',
-                              prefixIcon: Icon(Icons.mail_outline_rounded),
-                            ),
-                            validator: (v) {
-                              if (v == null || v.trim().isEmpty) {
-                                return 'E-posta adresi gerekli';
-                              }
-                              if (!v.contains('@')) {
-                                return 'Geçerli bir e-posta adresi girin';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            onFieldSubmitted: (_) => _submit(),
-                            decoration: InputDecoration(
-                              labelText: 'Şifre',
-                              prefixIcon: const Icon(Icons.lock_outline_rounded),
-                              suffixIcon: IconButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _obscurePassword = !_obscurePassword;
-                                  });
-                                },
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                ),
-                              ),
-                            ),
-                            validator: (v) {
-                              if (v == null || v.isEmpty) {
-                                return 'Şifre gerekli';
-                              }
-                              if (_isRegister && v.length < 6) {
-                                return 'Şifre en az 6 karakter olmalı';
-                              }
-                              return null;
-                            },
-                          ),
-                          if (!_isRegister) ...[
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton(
-                                onPressed:
-                                    state.isCloudConfigured && !state.busy
-                                        ? _forgotPassword
-                                        : null,
-                                child: const Text('Şifremi unuttum'),
-                              ),
-                            ),
-                          ] else
-                            const SizedBox(height: 16),
-                          if (_feedbackMessage != null) ...[
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: (_feedbackIsError
-                                        ? KtuColors.danger
-                                        : KtuColors.success)
-                                    .withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                _feedbackMessage!,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: _feedbackIsError
-                                      ? KtuColors.danger
-                                      : KtuColors.success,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          FilledButton(
-                            onPressed:
-                                state.isCloudConfigured && !state.busy
-                                    ? _submit
-                                    : null,
-                            child: state.busy
-                                ? const SizedBox(
-                                    height: 18,
-                                    width: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(_isRegister ? 'Hesap Oluştur' : 'Giriş Yap'),
-                          ),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: state.busy
-                                ? null
-                                : () => context.read<AppState>().enterDemoMode(),
-                            icon: const Icon(Icons.explore_outlined, size: 18),
-                            label: const Text('Yerel Demo Modu ile Başla'),
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: _awaitingOtp
+                        ? _buildOtpView(state, theme)
+                        : _buildAuthFormView(state),
                   ),
                   const SizedBox(height: 18),
                   Text(
@@ -329,6 +268,253 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOtpView(AppState state, ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(
+          Icons.mark_email_read_outlined,
+          size: 42,
+          color: KtuColors.secondary,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'E-posta Doğrulama',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '$_pendingEmail adresine gönderilen 6 haneli doğrulama kodunu aşağıya gir.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            height: 1.45,
+          ),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: _otpController,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          maxLength: 6,
+          inputFormatters: <TextInputFormatter>[
+            FilteringTextInputFormatter.digitsOnly,
+          ],
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 10,
+          ),
+          decoration: const InputDecoration(
+            hintText: '000000',
+            counterText: '',
+            labelText: '6 Haneli Kod',
+          ),
+          onSubmitted: (_) => _verifyOtp(),
+        ),
+        const SizedBox(height: 14),
+        if (_feedbackMessage != null) ...[
+          _buildFeedbackBanner(),
+          const SizedBox(height: 12),
+        ],
+        FilledButton(
+          onPressed: state.busy ? null : _verifyOtp,
+          child: state.busy
+              ? const SizedBox(
+                  height: 18,
+                  width: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Doğrula ve Giriş Yap'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed:
+              (state.busy || _resendSeconds > 0) ? null : _resendOtp,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: Text(
+            _resendSeconds > 0
+                ? 'Tekrar gönder ($_resendSeconds sn)'
+                : 'Kodu Tekrar Gönder',
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextButton(
+          onPressed: state.busy
+              ? null
+              : () {
+                  _resendTimer?.cancel();
+                  setState(() {
+                    _awaitingOtp = false;
+                    _resendSeconds = 0;
+                    _feedbackMessage = null;
+                  });
+                },
+          child: const Text('Farklı e-posta ile geri dön'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAuthFormView(AppState state) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(
+                value: false,
+                label: Text('Giriş Yap'),
+                icon: Icon(Icons.login_rounded, size: 18),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                label: Text('Kayıt Ol'),
+                icon: Icon(Icons.person_add_outlined, size: 18),
+              ),
+            ],
+            selected: <bool>{_isRegister},
+            onSelectionChanged: (set) {
+              setState(() {
+                _isRegister = set.first;
+                _feedbackMessage = null;
+              });
+            },
+          ),
+          const SizedBox(height: 20),
+          if (_isRegister) ...[
+            TextFormField(
+              controller: _fullNameController,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Ad Soyad',
+                prefixIcon: Icon(Icons.person_outline_rounded),
+              ),
+              validator: (v) => _isRegister && (v == null || v.trim().isEmpty)
+                  ? 'Lütfen adınızı girin'
+                  : null,
+            ),
+            const SizedBox(height: 12),
+          ],
+          TextFormField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: 'E-posta',
+              hintText: 'ogrenci@ktu.edu.tr',
+              prefixIcon: Icon(Icons.mail_outline_rounded),
+            ),
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) {
+                return 'E-posta adresi gerekli';
+              }
+              if (!v.contains('@')) {
+                return 'Geçerli bir e-posta adresi girin';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            onFieldSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: 'Şifre',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              suffixIcon: IconButton(
+                onPressed: () {
+                  setState(() {
+                    _obscurePassword = !_obscurePassword;
+                  });
+                },
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+              ),
+            ),
+            validator: (v) {
+              if (v == null || v.isEmpty) {
+                return 'Şifre gerekli';
+              }
+              if (_isRegister && v.length < 6) {
+                return 'Şifre en az 6 karakter olmalı';
+              }
+              return null;
+            },
+          ),
+          if (!_isRegister) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: state.isCloudConfigured && !state.busy
+                    ? _forgotPassword
+                    : null,
+                child: const Text('Şifremi unuttum'),
+              ),
+            ),
+          ] else
+            const SizedBox(height: 16),
+          if (_feedbackMessage != null) ...[
+            _buildFeedbackBanner(),
+            const SizedBox(height: 12),
+          ],
+          FilledButton(
+            onPressed: state.isCloudConfigured && !state.busy ? _submit : null,
+            child: state.busy
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(_isRegister ? 'Hesap Oluştur' : 'Giriş Yap'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: state.busy
+                ? null
+                : () => context.read<AppState>().enterDemoMode(),
+            icon: const Icon(Icons.explore_outlined, size: 18),
+            label: const Text('Yerel Demo Modu ile Başla'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeedbackBanner() {
+    final color = _feedbackIsError ? KtuColors.danger : KtuColors.success;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        _feedbackMessage!,
+        style: TextStyle(
+          fontSize: 12.5,
+          color: color,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );

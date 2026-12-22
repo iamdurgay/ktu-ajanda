@@ -10,6 +10,7 @@ New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 
 $customFiles = @(
     "android\app\src\main\AndroidManifest.xml",
+    "android\app\proguard-rules.pro",
     "ios\Runner\Info.plist",
     "web\manifest.json",
     "web\index.html"
@@ -42,24 +43,30 @@ $gradleKts = "android\app\build.gradle.kts"
 $gradleGroovy = "android\app\build.gradle"
 
 if (Test-Path $gradleKts) {
-    Write-Host "==> Android Gradle (Kotlin DSL) desugaring ayarı ekleniyor..." -ForegroundColor Cyan
+    Write-Host "==> Android Gradle (Kotlin DSL) desugaring ve ProGuard ayarı ekleniyor..." -ForegroundColor Cyan
     $content = Get-Content $gradleKts -Raw
     if ($content -notmatch "isCoreLibraryDesugaringEnabled") {
         $content = $content -replace "compileOptions\s*\{", "compileOptions {`n        isCoreLibraryDesugaringEnabled = true"
         $content = $content + "`ndependencies {`n    coreLibraryDesugaring(`"com.android.tools:desugar_jdk_libs:2.1.4`")`n}`n"
         $content = $content -replace "minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23"
-        Set-Content -Path $gradleKts -Value $content -Encoding UTF8
     }
+    if ($content -notmatch "proguard-rules\.pro") {
+        $content = [regex]::Replace($content, '(getByName\("release"\)|release)\s*\{', '$1 {' + "`n            proguardFiles(getDefaultProguardFile(`"proguard-android-optimize.txt`"), `"proguard-rules.pro`")", 1)
+    }
+    Set-Content -Path $gradleKts -Value $content -Encoding UTF8
 } elseif (Test-Path $gradleGroovy) {
-    Write-Host "==> Android Gradle (Groovy) desugaring ayarı ekleniyor..." -ForegroundColor Cyan
+    Write-Host "==> Android Gradle (Groovy) desugaring ve ProGuard ayarı ekleniyor..." -ForegroundColor Cyan
     $content = Get-Content $gradleGroovy -Raw
     if ($content -notmatch "coreLibraryDesugaringEnabled") {
         $content = $content -replace "compileOptions\s*\{", "compileOptions {`n        coreLibraryDesugaringEnabled true"
         $content = $content + "`ndependencies {`n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`n}`n"
         $content = $content -replace "minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23"
         $content = $content -replace "minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23"
-        Set-Content -Path $gradleGroovy -Value $content -Encoding UTF8
     }
+    if ($content -notmatch "proguard-rules\.pro") {
+        $content = [regex]::Replace($content, 'release\s*\{', "release {`n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'", 1)
+    }
+    Set-Content -Path $gradleGroovy -Value $content -Encoding UTF8
 }
 
 Write-Host "==> Paketler indiriliyor..." -ForegroundColor Cyan

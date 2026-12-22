@@ -19,6 +19,18 @@ import '../services/ktu_bilgisayar_sync_service.dart';
 import '../services/ktu_catalog_service.dart';
 import '../services/notification_service.dart';
 
+class AuthActionResult {
+  const AuthActionResult({
+    required this.ok,
+    this.requiresEmailVerification = false,
+    this.message,
+  });
+
+  final bool ok;
+  final bool requiresEmailVerification;
+  final String? message;
+}
+
 class AppState extends ChangeNotifier {
   AppState({
     KtuCatalogService? catalogService,
@@ -285,12 +297,37 @@ class AppState extends ChangeNotifier {
     await refreshData();
   }
 
-  Future<String?> signIn({
+  static const Set<String> _diagnosticEmails = <String>{
+    'durgayseyhmus47@gmail.com',
+    'durgayseyhmu47@gmail.com',
+  };
+
+  bool get isDiagnosticUser => _diagnosticEmails.contains(
+        (currentUser?.email ?? '').trim().toLowerCase(),
+      );
+
+  Future<String?> _safeRescheduleNotifications() async {
+    try {
+      await _notificationService.rescheduleAll(_exams, _courses);
+      return null;
+    } catch (e) {
+      if (isDiagnosticUser) {
+        return 'Bildirim hatası: $e';
+      }
+      return null;
+    }
+  }
+
+  Future<AuthActionResult> signIn({
     required String email,
     required String password,
   }) async {
     if (!SupabaseConfig.isConfigured) {
-      return 'Supabase yapılandırması bulunamadı. Yerel Demo Modu ile devam edebilirsiniz.';
+      return const AuthActionResult(
+        ok: false,
+        message:
+            'Supabase yapılandırması bulunamadı. Yerel Demo Modu ile devam edebilirsiniz.',
+      );
     }
     _setBusy(true);
     try {
@@ -303,23 +340,39 @@ class AppState extends ChangeNotifier {
       _demoMode = false;
       _repository = SupabaseAgendaRepository(Supabase.instance.client);
       await refreshData();
-      return null;
+      return const AuthActionResult(ok: true);
     } on AuthException catch (e) {
-      return e.message;
+      final isUnconfirmed = e.code == 'email_not_confirmed' ||
+          e.message.toLowerCase().contains('not confirmed');
+      if (isUnconfirmed) {
+        return const AuthActionResult(
+          ok: false,
+          requiresEmailVerification: true,
+          message:
+              'E-posta adresiniz henüz doğrulanmamış. Gelen 6 haneli kodu girin veya tekrar gönderin.',
+        );
+      }
+      return AuthActionResult(ok: false, message: e.message);
     } catch (_) {
-      return 'Giriş yapılamadı. İnternet bağlantınızı kontrol edin.';
+      return const AuthActionResult(
+        ok: false,
+        message: 'Giriş yapılamadı. İnternet bağlantınızı kontrol edin.',
+      );
     } finally {
       _setBusy(false);
     }
   }
 
-  Future<String?> signUp({
+  Future<AuthActionResult> signUp({
     required String fullName,
     required String email,
     required String password,
   }) async {
     if (!SupabaseConfig.isConfigured) {
-      return 'Supabase yapılandırması bulunamadı.';
+      return const AuthActionResult(
+        ok: false,
+        message: 'Supabase yapılandırması bulunamadı.',
+      );
     }
     _setBusy(true);
     try {
@@ -334,15 +387,72 @@ class AppState extends ChangeNotifier {
         _demoMode = false;
         _repository = SupabaseAgendaRepository(Supabase.instance.client);
         await refreshData();
-        return null;
+        return const AuthActionResult(ok: true);
       }
-      return 'Kayıt başarılı! E-posta adresinize gönderilen doğrulama bağlantısına tıklayıp giriş yapabilirsiniz.';
+      return AuthActionResult(
+        ok: true,
+        requiresEmailVerification: true,
+        message:
+            '6 haneli doğrulama kodu ${email.trim()} adresine gönderildi.',
+      );
+    } on AuthException catch (e) {
+      return AuthActionResult(ok: false, message: e.message);
+    } catch (_) {
+      return const AuthActionResult(
+        ok: false,
+        message: 'Kayıt oluşturulurken bir hata oluştu.',
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<String?> verifySignupOtp({
+    required String email,
+    required String token,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return 'Supabase yapılandırması bulunamadı.';
+    }
+    _setBusy(true);
+    try {
+      final response = await Supabase.instance.client.auth.verifyOTP(
+        type: OtpType.signup,
+        email: email.trim(),
+        token: token.trim(),
+      );
+      if (response.session == null) {
+        return 'Doğrulama tamamlanamadı. Kodu kontrol edip tekrar deneyin.';
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefDemoModeKey, false);
+      _demoMode = false;
+      _repository = SupabaseAgendaRepository(Supabase.instance.client);
+      await refreshData();
+      return null;
     } on AuthException catch (e) {
       return e.message;
     } catch (_) {
-      return 'Kayıt oluşturulurken bir hata oluştu.';
+      return 'Doğrulama kodu geçersiz veya süresi dolmuş.';
     } finally {
       _setBusy(false);
+    }
+  }
+
+  Future<String?> resendSignupOtp(String email) async {
+    if (!SupabaseConfig.isConfigured) {
+      return 'Supabase yapılandırması bulunamadı.';
+    }
+    try {
+      await Supabase.instance.client.auth.resend(
+        type: OtpType.signup,
+        email: email.trim(),
+      );
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'Doğrulama kodu tekrar gönderilemedi.';
     }
   }
 
@@ -411,7 +521,10 @@ class AppState extends ChangeNotifier {
       }
 
       if (_notificationsEnabled) {
-        await _notificationService.rescheduleAll(_exams, _courses);
+        final notifError = await _safeRescheduleNotifications();
+        if (notifError != null) {
+          _errorMessage = notifError;
+        }
       }
     } catch (e) {
       _errorMessage = 'Veriler yüklenemedi: $e';
@@ -479,8 +592,9 @@ class AppState extends ChangeNotifier {
         defaultGrade: targetGrade,
       );
 
+      String? notifError;
       if (_notificationsEnabled) {
-        await _notificationService.rescheduleAll(_exams, _courses);
+        notifError = await _safeRescheduleNotifications();
       }
 
       final parts = <String>[
@@ -490,6 +604,9 @@ class AppState extends ChangeNotifier {
       var msg = parts.join(' • ');
       if (preview.warnings.isNotEmpty) {
         msg = '$msg (Uyarı: ${preview.warnings.first})';
+      }
+      if (notifError != null) {
+        msg = '$msg\n$notifError';
       }
       _lastSyncMessage = msg;
       return msg;
@@ -569,12 +686,16 @@ class AppState extends ChangeNotifier {
         defaultGrade: _selectedGrade,
       );
 
+      String? notifError;
       if (_notificationsEnabled) {
-        await _notificationService.rescheduleAll(_exams, _courses);
+        notifError = await _safeRescheduleNotifications();
       }
 
-      final msg =
+      var msg =
           '$fileName aktarıldı: ${counts.added} yeni sınav, ${counts.updated} sınav güncellendi.';
+      if (notifError != null) {
+        msg = '$msg\n$notifError';
+      }
       _lastSyncMessage = msg;
       return msg;
     } catch (e) {
@@ -781,9 +902,13 @@ class AppState extends ChangeNotifier {
 
     if (enabled) {
       await _notificationService.requestPermissions();
-      await _notificationService.rescheduleAll(_exams, _courses);
+      await _safeRescheduleNotifications();
     } else {
-      await _notificationService.cancelAll();
+      try {
+        await _notificationService.cancelAll();
+      } catch (_) {
+        // Bildirim iptali hata verse bile ayarı koru.
+      }
     }
   }
 
@@ -919,7 +1044,11 @@ class AppState extends ChangeNotifier {
     final relatedExams =
         _exams.where((e) => e.courseId == courseId).toList();
     for (final exam in relatedExams) {
-      await _notificationService.cancelExamReminders(exam.id);
+      try {
+        await _notificationService.cancelExamReminders(exam.id);
+      } catch (_) {
+        // Silme işlemini engelleme.
+      }
     }
     await _repository.deleteCourse(courseId);
     _courses = _courses.where((c) => c.id != courseId).toList();
@@ -946,14 +1075,22 @@ class AppState extends ChangeNotifier {
 
     if (_notificationsEnabled) {
       final courseName = courseById(saved.courseId)?.name ?? 'Ders';
-      await _notificationService.scheduleExamReminders(saved, courseName);
+      try {
+        await _notificationService.scheduleExamReminders(saved, courseName);
+      } catch (_) {
+        // Sınav kaydı başarıyla tamamlandı.
+      }
     }
     notifyListeners();
     return saved;
   }
 
   Future<void> deleteExam(String examId) async {
-    await _notificationService.cancelExamReminders(examId);
+    try {
+      await _notificationService.cancelExamReminders(examId);
+    } catch (_) {
+      // Silme işlemini engelleme.
+    }
     await _repository.deleteExam(examId);
     _exams = _exams.where((e) => e.id != examId).toList();
     notifyListeners();

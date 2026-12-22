@@ -34,6 +34,7 @@ jobs:
         run: |
           mkdir -p /tmp/ktu_backup/android/app/src/main /tmp/ktu_backup/web
           cp android/app/src/main/AndroidManifest.xml /tmp/ktu_backup/android/app/src/main/
+          cp android/app/proguard-rules.pro /tmp/ktu_backup/android/app/
           cp web/manifest.json /tmp/ktu_backup/web/
           cp web/index.html /tmp/ktu_backup/web/
 
@@ -42,10 +43,11 @@ jobs:
           rm -f test/widget_test.dart
 
           cp /tmp/ktu_backup/android/app/src/main/AndroidManifest.xml android/app/src/main/
+          cp /tmp/ktu_backup/android/app/proguard-rules.pro android/app/
           cp /tmp/ktu_backup/web/manifest.json web/
           cp /tmp/ktu_backup/web/index.html web/
 
-          # Android desugaring (flutter_local_notifications)
+          # Android desugaring (flutter_local_notifications) + ProGuard kuralları
           python3 - <<'EOF'
           from pathlib import Path
           import re
@@ -58,7 +60,14 @@ jobs:
                   txt = re.sub(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", txt, count=1)
                   txt += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
                   txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
-                  kts.write_text(txt)
+              if "proguard-rules.pro" not in txt:
+                  txt = re.sub(
+                      r"(getByName\(\"release\"\)|release)\s*\{",
+                      r'\1 {\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                      txt,
+                      count=1,
+                  )
+              kts.write_text(txt)
           elif groovy.exists():
               txt = groovy.read_text()
               if "coreLibraryDesugaringEnabled" not in txt:
@@ -66,7 +75,14 @@ jobs:
                   txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
                   txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
                   txt = txt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 23")
-                  groovy.write_text(txt)
+              if "proguard-rules.pro" not in txt:
+                  txt = re.sub(
+                      r"release\s*\{",
+                      "release {\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+                      txt,
+                      count=1,
+                  )
+              groovy.write_text(txt)
           EOF
 
       - name: Paketleri yükle ve test et
