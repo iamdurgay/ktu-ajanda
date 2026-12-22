@@ -136,7 +136,7 @@ PAZARTESİ
 2. Sınıf,,,Diferansiyel Denklemler (D1) (İ.Ö.),Diferansiyel Denklemler (D1) (İ.Ö.),,,,
 SALI
 ,08:00,09:00,10:00,11:00,,13:00,14:00,15:00,16:00,17:00,18:00,19:00
-1. Sınıf,,,,,,,"","",,,,,"Kök Türkçe (Uzem) 19:00 - 19:50"
+1. Sınıf,,,,,,,,,,,,"Kök Türkçe (Uzem) 19:00 - 19:50"
 ''';
       final courses = KtuBilgisayarSyncService.parseCourseScheduleCsv(
         sampleCsv,
