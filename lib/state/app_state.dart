@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -519,27 +520,17 @@ class AppState extends ChangeNotifier {
     try {
       final academicStartYear = sem.startDate.year;
       final isPdf = fileName.toLowerCase().endsWith('.pdf');
-      var parsed = isPdf
+      final parsed = isPdf
           ? KtuBilgisayarSyncService.parseExamSchedulePdfBytes(
               bytes,
               examType: examType,
               academicStartYear: academicStartYear,
             )
           : KtuBilgisayarSyncService.parseExamScheduleCsv(
-              String.fromCharCodes(bytes),
+              utf8.decode(bytes, allowMalformed: true),
               examType: examType,
               academicStartYear: academicStartYear,
             );
-
-      // UTF-8 karakterlerin CSV içinde doğru okunması için yeniden decode et
-      if (!isPdf) {
-        final csvText = const Utf8Decoder(allowMalformed: true).convert(bytes);
-        parsed = KtuBilgisayarSyncService.parseExamScheduleCsv(
-          csvText,
-          examType: examType,
-          academicStartYear: academicStartYear,
-        );
-      }
 
       if (parsed.isEmpty) {
         final msg =
