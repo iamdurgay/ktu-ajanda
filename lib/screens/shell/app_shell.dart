@@ -97,7 +97,7 @@ class _AppShellState extends State<AppShell> {
                   Text(
                     isDesktop
                         ? _destinations[_selectedIndex].label
-                        : 'KTÜ Ajanda',
+                        : 'Üniversite Ajandam',
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,

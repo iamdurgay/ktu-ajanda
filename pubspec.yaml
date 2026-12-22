@@ -1,5 +1,5 @@
-name: ktu_ajanda
-description: KTÜ Ajanda - Karadeniz Teknik Üniversitesi kişisel ders, sınav, devamsızlık ve not takip uygulaması.
+name: universite_ajandam
+description: Üniversite Ajandam - Kişisel ders, sınav, devamsızlık ve not takip uygulaması.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -30,6 +30,22 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#F9F7F4"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
+  windows:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+  web:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    background_color: "#F6F9FC"
+    theme_color: "#00406C"
 
 flutter:
   uses-material-design: true

@@ -10,7 +10,7 @@
         android:maxSdkVersion="32" />
 
     <application
-        android:label="KTÜ Ajanda"
+        android:label="Üniversite Ajandam"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

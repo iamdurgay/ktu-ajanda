@@ -33,6 +33,26 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _feedbackIsError = false;
 
   @override
+  void initState() {
+    super.initState();
+    final state = context.read<AppState>();
+    final savedEmail = state.pendingOtpEmail;
+    if (savedEmail != null && savedEmail.isNotEmpty) {
+      _awaitingOtp = true;
+      _pendingEmail = savedEmail;
+      _emailController.text = savedEmail;
+      _feedbackMessage =
+          '$savedEmail adresine gönderilen 6 haneli kodu girin.';
+      _feedbackIsError = false;
+      final remaining = state.pendingOtpResendRemainingSeconds;
+      if (remaining > 0) {
+        _resendSeconds = remaining;
+        _startResendCooldown(initialSeconds: remaining);
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _resendTimer?.cancel();
     _fullNameController.dispose();
@@ -42,9 +62,9 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _startResendCooldown() {
+  void _startResendCooldown({int initialSeconds = 60}) {
     _resendTimer?.cancel();
-    setState(() => _resendSeconds = 60);
+    _resendSeconds = initialSeconds;
     _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
@@ -203,11 +223,11 @@ class _AuthScreenState extends State<AuthScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'KTÜ Ajanda',
+                            'Üniversite Ajandam',
                             style: TextStyle(
-                              fontSize: 26,
+                              fontSize: 23,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: -0.6,
+                              letterSpacing: -0.5,
                             ),
                           ),
                           Text(
@@ -353,8 +373,10 @@ class _AuthScreenState extends State<AuthScreen> {
         TextButton(
           onPressed: state.busy
               ? null
-              : () {
+              : () async {
                   _resendTimer?.cancel();
+                  await context.read<AppState>().clearPendingOtp();
+                  if (!mounted) return;
                   setState(() {
                     _awaitingOtp = false;
                     _resendSeconds = 0;

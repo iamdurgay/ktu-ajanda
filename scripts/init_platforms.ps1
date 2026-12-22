@@ -25,7 +25,7 @@ foreach ($rel in $customFiles) {
 }
 
 Write-Host "==> Flutter platform klasörleri oluşturuluyor (android, ios, windows, web)..." -ForegroundColor Cyan
-flutter create --platforms=android,ios,windows,web --org tr.edu.ktu --project-name ktu_ajanda .
+flutter create --platforms=android,ios,windows,web --org com.universiteajandam --project-name universite_ajandam .
 Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
 
 Write-Host "==> Özelleştirilmiş dosyalar geri yükleniyor..." -ForegroundColor Cyan
@@ -69,8 +69,9 @@ if (Test-Path $gradleKts) {
     Set-Content -Path $gradleGroovy -Value $content -Encoding UTF8
 }
 
-Write-Host "==> Paketler indiriliyor..." -ForegroundColor Cyan
+Write-Host "==> Paketler indiriliyor ve uygulama simgeleri üretiliyor..." -ForegroundColor Cyan
 flutter pub get
+dart run flutter_launcher_icons
 
 Write-Host "`nHazır! Artık şu komutlarla derleyebilirsiniz:" -ForegroundColor Green
 Write-Host "  flutter build apk --release --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=..."

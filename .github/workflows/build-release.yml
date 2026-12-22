@@ -1,4 +1,4 @@
-name: KTÜ Ajanda Derleme ve Yayın (Android, Windows, Web)
+name: Üniversite Ajandam Derleme ve Yayın (Android, Windows, Web)
 
 on:
   push:
@@ -32,20 +32,20 @@ jobs:
 
       - name: Platform dosyalarını hazırla (özel ayarlar korunur)
         run: |
-          mkdir -p /tmp/ktu_backup/android/app/src/main /tmp/ktu_backup/web
-          cp android/app/src/main/AndroidManifest.xml /tmp/ktu_backup/android/app/src/main/
-          cp android/app/proguard-rules.pro /tmp/ktu_backup/android/app/
-          cp web/manifest.json /tmp/ktu_backup/web/
-          cp web/index.html /tmp/ktu_backup/web/
+          mkdir -p /tmp/ua_backup/android/app/src/main /tmp/ua_backup/web
+          cp android/app/src/main/AndroidManifest.xml /tmp/ua_backup/android/app/src/main/
+          cp android/app/proguard-rules.pro /tmp/ua_backup/android/app/
+          cp web/manifest.json /tmp/ua_backup/web/
+          cp web/index.html /tmp/ua_backup/web/
 
           rm -rf android
-          flutter create --platforms=android,web --org tr.edu.ktu --project-name ktu_ajanda .
+          flutter create --platforms=android,web,windows --org com.universiteajandam --project-name universite_ajandam .
           rm -f test/widget_test.dart
 
-          cp /tmp/ktu_backup/android/app/src/main/AndroidManifest.xml android/app/src/main/
-          cp /tmp/ktu_backup/android/app/proguard-rules.pro android/app/
-          cp /tmp/ktu_backup/web/manifest.json web/
-          cp /tmp/ktu_backup/web/index.html web/
+          cp /tmp/ua_backup/android/app/src/main/AndroidManifest.xml android/app/src/main/
+          cp /tmp/ua_backup/android/app/proguard-rules.pro android/app/
+          cp /tmp/ua_backup/web/manifest.json web/
+          cp /tmp/ua_backup/web/index.html web/
 
           # Android desugaring (flutter_local_notifications) + ProGuard kuralları
           python3 - <<'EOF'
@@ -85,9 +85,10 @@ jobs:
               groovy.write_text(txt)
           EOF
 
-      - name: Paketleri yükle ve test et
+      - name: Paketleri yükle, simgeleri üret ve test et
         run: |
           flutter pub get
+          dart run flutter_launcher_icons
           flutter analyze --no-fatal-infos
           flutter test
 
@@ -101,7 +102,7 @@ jobs:
             DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
           fi
           flutter build apk --release $DART_DEFINES
-          cp build/app/outputs/flutter-apk/app-release.apk ktu-ajanda-android.apk
+          cp build/app/outputs/flutter-apk/app-release.apk universite-ajandam-android.apk
 
       - name: Web / PWA derle
         env:
@@ -113,19 +114,19 @@ jobs:
             DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
           fi
           flutter build web --release $DART_DEFINES
-          cd build/web && zip -r ../../ktu-ajanda-web.zip .
+          cd build/web && zip -r ../../universite-ajandam-web.zip .
 
       - name: Android APK yükle
         uses: actions/upload-artifact@v4
         with:
-          name: ktu-ajanda-android
-          path: ktu-ajanda-android.apk
+          name: universite-ajandam-android
+          path: universite-ajandam-android.apk
 
       - name: Web PWA yükle
         uses: actions/upload-artifact@v4
         with:
-          name: ktu-ajanda-web
-          path: ktu-ajanda-web.zip
+          name: universite-ajandam-web
+          path: universite-ajandam-web.zip
 
   build-windows:
     name: Windows Desktop EXE
@@ -139,11 +140,26 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Windows platform dosyalarını hazırla
+      - name: Windows platform dosyalarını hazırla ve simgeyi üret
         run: |
-          flutter create --platforms=windows --org tr.edu.ktu --project-name ktu_ajanda .
+          flutter create --platforms=windows,android,web --org com.universiteajandam --project-name universite_ajandam .
           Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
           flutter pub get
+          dart run flutter_launcher_icons
+
+          # Windows pencere başlığını ve dosya açıklamasını "Üniversite Ajandam" yap
+          $mainCpp = "windows\runner\main.cpp"
+          if (Test-Path $mainCpp) {
+            $cpp = Get-Content $mainCpp -Raw -Encoding UTF8
+            $cpp = $cpp -replace 'L"universite_ajandam"', 'L"\u00DCniversite Ajandam"'
+            Set-Content -Path $mainCpp -Value $cpp -Encoding UTF8 -NoNewline
+          }
+          $runnerRc = "windows\runner\Runner.rc"
+          if (Test-Path $runnerRc) {
+            $rc = Get-Content $runnerRc -Raw -Encoding UTF8
+            $rc = $rc -replace '"universite_ajandam"', '"Universite Ajandam"'
+            Set-Content -Path $runnerRc -Value $rc -Encoding UTF8 -NoNewline
+          }
 
       - name: Windows Release derle
         env:
@@ -156,13 +172,13 @@ jobs:
             $defines += "--dart-define=SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY"
           }
           flutter build windows --release @defines
-          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "ktu-ajanda-windows.zip" -Force
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "universite-ajandam-windows.zip" -Force
 
       - name: Windows EXE paketini yükle
         uses: actions/upload-artifact@v4
         with:
-          name: ktu-ajanda-windows
-          path: ktu-ajanda-windows.zip
+          name: universite-ajandam-windows
+          path: universite-ajandam-windows.zip
 
   release:
     name: GitHub Release Yayınla
@@ -176,6 +192,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/ktu-ajanda-android/ktu-ajanda-android.apk
-            artifacts/ktu-ajanda-windows/ktu-ajanda-windows.zip
-            artifacts/ktu-ajanda-web/ktu-ajanda-web.zip
+            artifacts/universite-ajandam-android/universite-ajandam-android.apk
+            artifacts/universite-ajandam-windows/universite-ajandam-windows.zip
+            artifacts/universite-ajandam-web/universite-ajandam-web.zip

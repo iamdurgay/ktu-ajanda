@@ -475,3 +475,27 @@ create policy "note_attachments_storage_delete"
     bucket_id = 'note-attachments'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
+
+-- ----------------------------------------------------------------------------
+-- 11. HESAP SİLME FONKSİYONU (delete_my_account)
+-- Kullanıcı yalnızca kendi hesabını kalıcı olarak silebilir (ON DELETE CASCADE).
+-- ----------------------------------------------------------------------------
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'Oturum açık değil.';
+  end if;
+
+  delete from auth.users where id = v_uid;
+end;
+$$;
+
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;

@@ -18,7 +18,7 @@ class NotificationService {
   bool _initialized = false;
 
   static const String _channelId = 'ktu_exam_reminders';
-  static const String _channelName = 'KTÜ Sınav Hatırlatıcıları';
+  static const String _channelName = 'Üniversite Ajandam Sınav Hatırlatıcıları';
   static const String _channelDescription =
       'Vize, final, bütünleme ve ödev tarihleri için yerel bildirimler.';
 
@@ -126,7 +126,7 @@ class NotificationService {
 
     await _plugin.show(
       900001,
-      'KTÜ Ajanda Bildirimleri Aktif',
+      'Üniversite Ajandam Bildirimleri Aktif',
       'Vize ve final hatırlatıcılarınız bu kanal üzerinden iletilecek.',
       _details(),
     );

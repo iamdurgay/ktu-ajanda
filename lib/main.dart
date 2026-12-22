@@ -41,7 +41,7 @@ class KtuAjandaApp extends StatelessWidget {
     final themeMode = context.select<AppState, ThemeMode>((s) => s.themeMode);
 
     return MaterialApp(
-      title: 'KTÜ Ajanda',
+      title: 'Üniversite Ajandam',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
       theme: KtuTheme.light(),

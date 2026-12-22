@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:ktu_ajanda/models/course.dart';
-import 'package:ktu_ajanda/models/exam.dart';
-import 'package:ktu_ajanda/models/semester.dart';
-import 'package:ktu_ajanda/services/ktu_bilgisayar_sync_service.dart';
-import 'package:ktu_ajanda/services/ktu_catalog_service.dart';
+import 'package:universite_ajandam/models/course.dart';
+import 'package:universite_ajandam/models/exam.dart';
+import 'package:universite_ajandam/models/semester.dart';
+import 'package:universite_ajandam/services/ktu_bilgisayar_sync_service.dart';
+import 'package:universite_ajandam/services/ktu_catalog_service.dart';
 
 void main() {
   group('Exam countdown and urgency', () {

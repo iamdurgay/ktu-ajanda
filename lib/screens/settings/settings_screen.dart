@@ -146,6 +146,117 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _confirmDeleteAccount() async {
+    final passwordController = TextEditingController();
+    String? dialogError;
+    bool deleting = false;
+
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          return AlertDialog(
+            title: const Text('Hesabımı Kalıcı Olarak Sil'),
+            content: SizedBox(
+              width: 380,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Bu işlem geri alınamaz. Tüm derslerin, sınav tarihlerin, '
+                    'devamsızlık kayıtların, notların ve yüklediğin PDF/fotoğraf '
+                    'dosyaların kalıcı olarak silinecek.',
+                    style: TextStyle(fontSize: 13, height: 1.45),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Onaylamak için mevcut şifreni gir',
+                      prefixIcon: Icon(Icons.lock_outline_rounded),
+                    ),
+                  ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      dialogError!,
+                      style: const TextStyle(
+                        color: KtuColors.danger,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: deleting ? null : () => Navigator.pop(ctx, false),
+                child: const Text('Vazgeç'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: KtuColors.danger,
+                ),
+                onPressed: deleting
+                    ? null
+                    : () async {
+                        final pwd = passwordController.text;
+                        if (pwd.isEmpty) {
+                          setLocal(() {
+                            dialogError = 'Lütfen şifreni gir.';
+                          });
+                          return;
+                        }
+                        setLocal(() {
+                          deleting = true;
+                          dialogError = null;
+                        });
+                        final err = await context
+                            .read<AppState>()
+                            .deleteAccount(password: pwd);
+                        if (!ctx.mounted) return;
+                        if (err != null) {
+                          setLocal(() {
+                            deleting = false;
+                            dialogError = err;
+                          });
+                        } else {
+                          Navigator.pop(ctx, true);
+                        }
+                      },
+                child: deleting
+                    ? const SizedBox(
+                        height: 16,
+                        width: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Kalıcı Olarak Sil'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    passwordController.dispose();
+    if (deleted == true && mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Hesabın ve tüm verilerin kalıcı olarak silindi.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -202,6 +313,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
                     OutlinedButton.icon(
                       onPressed: state.busy ? null : () => state.refreshData(),
@@ -221,6 +333,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         state.isDemoMode ? 'Demo Modundan Çık' : 'Çıkış Yap',
                       ),
                     ),
+                    if (state.isCloudActive)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: KtuColors.danger,
+                          side: const BorderSide(color: KtuColors.danger),
+                        ),
+                        onPressed: state.busy ? null : _confirmDeleteAccount,
+                        icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                        label: const Text('Hesabımı Sil'),
+                      ),
                   ],
                 ),
               ],

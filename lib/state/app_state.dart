@@ -53,6 +53,12 @@ class AppState extends ChangeNotifier {
   static const String _prefSelectedGradeKey = 'ktu_ajanda_selected_grade';
   static const String _prefDemoModeKey = 'ktu_ajanda_demo_mode';
   static const String _prefNotificationsKey = 'ktu_ajanda_notifications';
+  static const String _prefPendingOtpEmailKey = 'ktu_ajanda_pending_otp_email';
+  static const String _prefPendingOtpTsKey = 'ktu_ajanda_pending_otp_ts';
+  static const String _prefPendingOtpResendKey =
+      'ktu_ajanda_pending_otp_resend_until';
+
+  static const Duration pendingOtpTtl = Duration(minutes: 5);
 
   AgendaRepository _repository = LocalAgendaRepository();
   StreamSubscription<AuthState>? _authSubscription;
@@ -64,6 +70,8 @@ class AppState extends ChangeNotifier {
   bool _notificationsEnabled = true;
   ThemeMode _themeMode = ThemeMode.light;
   int? _selectedGrade = 1; // null = Tümü, 1..4 = ilgili sınıf
+  String? _pendingOtpEmail;
+  int _pendingOtpResendUntilMs = 0;
   String _catalogUrl = SupabaseConfig.defaultKtuCatalogUrl;
   String _scheduleSheetUrl = SupabaseConfig.defaultKtuScheduleSheetUrl;
   String _examPageUrl = SupabaseConfig.defaultKtuExamPageUrl;
@@ -93,6 +101,14 @@ class AppState extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get lastCatalogMessage => _lastCatalogMessage;
   String? get lastSyncMessage => _lastSyncMessage;
+  String? get pendingOtpEmail => _pendingOtpEmail;
+
+  int get pendingOtpResendRemainingSeconds {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final diff = _pendingOtpResendUntilMs - nowMs;
+    if (diff <= 0) return 0;
+    return ((diff + 999) ~/ 1000).clamp(0, 120);
+  }
 
   User? get currentUser {
     if (!SupabaseConfig.isConfigured) return null;
@@ -245,6 +261,23 @@ class AppState extends ChangeNotifier {
     _notificationsEnabled = prefs.getBool(_prefNotificationsKey) ?? true;
     _demoMode = prefs.getBool(_prefDemoModeKey) ?? false;
 
+    final savedOtpEmail = prefs.getString(_prefPendingOtpEmailKey);
+    final savedOtpTs = prefs.getInt(_prefPendingOtpTsKey);
+    final savedResendUntil = prefs.getInt(_prefPendingOtpResendKey) ?? 0;
+    if (savedOtpEmail != null &&
+        savedOtpEmail.isNotEmpty &&
+        savedOtpTs != null) {
+      final elapsed = DateTime.now().millisecondsSinceEpoch - savedOtpTs;
+      if (elapsed >= 0 && elapsed < pendingOtpTtl.inMilliseconds) {
+        _pendingOtpEmail = savedOtpEmail;
+        _pendingOtpResendUntilMs = savedResendUntil;
+      } else {
+        await prefs.remove(_prefPendingOtpEmailKey);
+        await prefs.remove(_prefPendingOtpTsKey);
+        await prefs.remove(_prefPendingOtpResendKey);
+      }
+    }
+
     if (SupabaseConfig.isConfigured) {
       final client = Supabase.instance.client;
       _authSubscription?.cancel();
@@ -288,7 +321,37 @@ class AppState extends ChangeNotifier {
   }
 
   // --- Auth & Mode ---
+  Future<void> setPendingOtp(
+    String email, {
+    bool startCooldown = false,
+  }) async {
+    final cleaned = email.trim();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _pendingOtpEmail = cleaned;
+    if (startCooldown) {
+      _pendingOtpResendUntilMs = nowMs + 60000;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefPendingOtpEmailKey, cleaned);
+    await prefs.setInt(_prefPendingOtpTsKey, nowMs);
+    if (startCooldown) {
+      await prefs.setInt(_prefPendingOtpResendKey, _pendingOtpResendUntilMs);
+    }
+    notifyListeners();
+  }
+
+  Future<void> clearPendingOtp() async {
+    _pendingOtpEmail = null;
+    _pendingOtpResendUntilMs = 0;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefPendingOtpEmailKey);
+    await prefs.remove(_prefPendingOtpTsKey);
+    await prefs.remove(_prefPendingOtpResendKey);
+    notifyListeners();
+  }
+
   Future<void> enterDemoMode() async {
+    await clearPendingOtp();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefDemoModeKey, true);
     _demoMode = true;
@@ -335,6 +398,7 @@ class AppState extends ChangeNotifier {
         email: email.trim(),
         password: password,
       );
+      await clearPendingOtp();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefDemoModeKey, false);
       _demoMode = false;
@@ -345,6 +409,7 @@ class AppState extends ChangeNotifier {
       final isUnconfirmed = e.code == 'email_not_confirmed' ||
           e.message.toLowerCase().contains('not confirmed');
       if (isUnconfirmed) {
+        await setPendingOtp(email, startCooldown: false);
         return const AuthActionResult(
           ok: false,
           requiresEmailVerification: true,
@@ -382,6 +447,7 @@ class AppState extends ChangeNotifier {
         data: <String, dynamic>{'full_name': fullName.trim()},
       );
       if (response.session != null) {
+        await clearPendingOtp();
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool(_prefDemoModeKey, false);
         _demoMode = false;
@@ -389,6 +455,7 @@ class AppState extends ChangeNotifier {
         await refreshData();
         return const AuthActionResult(ok: true);
       }
+      await setPendingOtp(email, startCooldown: true);
       return AuthActionResult(
         ok: true,
         requiresEmailVerification: true,
@@ -424,6 +491,7 @@ class AppState extends ChangeNotifier {
       if (response.session == null) {
         return 'Doğrulama tamamlanamadı. Kodu kontrol edip tekrar deneyin.';
       }
+      await clearPendingOtp();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefDemoModeKey, false);
       _demoMode = false;
@@ -448,6 +516,7 @@ class AppState extends ChangeNotifier {
         type: OtpType.signup,
         email: email.trim(),
       );
+      await setPendingOtp(email, startCooldown: true);
       return null;
     } on AuthException catch (e) {
       return e.message;
@@ -471,6 +540,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await clearPendingOtp();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefDemoModeKey, false);
     _demoMode = false;
@@ -483,6 +553,89 @@ class AppState extends ChangeNotifier {
     }
     _clearData();
     notifyListeners();
+  }
+
+  /// Kullanıcının şifresini doğrulayarak Storage dosyalarını ve Supabase hesabını
+  /// (tüm ilişkili verilerle birlikte) kalıcı olarak siler.
+  Future<String?> deleteAccount({required String password}) async {
+    if (!SupabaseConfig.isConfigured || !isCloudActive) {
+      return 'Hesap silme yalnızca bulut hesapları için kullanılabilir.';
+    }
+    final user = currentUser;
+    final email = user?.email?.trim() ?? '';
+    if (user == null || email.isEmpty) {
+      return 'Aktif oturum bulunamadı.';
+    }
+    if (password.isEmpty) {
+      return 'Lütfen mevcut şifrenizi girin.';
+    }
+
+    _setBusy(true);
+    try {
+      final client = Supabase.instance.client;
+
+      // 1. Şifre ile yeniden doğrula
+      try {
+        await client.auth.signInWithPassword(
+          email: email,
+          password: password,
+        );
+      } on AuthException {
+        return 'Girilen şifre hatalı. Hesap silinmedi.';
+      }
+
+      // 2. Kullanıcının yüklediği tüm PDF/fotoğraf dosyalarını Storage'dan temizle
+      try {
+        final rows = await client
+            .from('note_attachments')
+            .select('storage_path')
+            .eq('user_id', user.id);
+        final paths = (rows as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map((r) => (r['storage_path'] as String?) ?? '')
+            .where((p) => p.isNotEmpty)
+            .toList();
+
+        const batchSize = 50;
+        for (var i = 0; i < paths.length; i += batchSize) {
+          final end =
+              (i + batchSize < paths.length) ? i + batchSize : paths.length;
+          await client.storage
+              .from(SupabaseConfig.storageBucket)
+              .remove(paths.sublist(i, end));
+        }
+      } catch (_) {
+        // Storage nesnesi zaten silinmişse hesap silme adımına devam et.
+      }
+
+      // 3. Hesabı ve ON DELETE CASCADE ile tüm tabloları kalıcı olarak sil
+      await client.rpc('delete_my_account');
+
+      // 4. Yerel bildirimleri ve oturumu temizle
+      try {
+        await _notificationService.cancelAll();
+      } catch (_) {
+        // Sessiz geç.
+      }
+      await clearPendingOtp();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefDemoModeKey, false);
+      _demoMode = false;
+      try {
+        await client.auth.signOut();
+      } catch (_) {
+        // Kullanıcı silindiği için sunucu signOut hatası yoksayılır.
+      }
+      _clearData();
+      notifyListeners();
+      return null;
+    } on PostgrestException catch (e) {
+      return 'Hesap silinemedi: ${e.message}';
+    } catch (_) {
+      return 'Hesap silme işlemi sırasında bir hata oluştu.';
+    } finally {
+      _setBusy(false);
+    }
   }
 
   // --- Sync & Data Loading ---
