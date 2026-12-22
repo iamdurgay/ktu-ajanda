@@ -20,5 +20,11 @@ class SupabaseConfig {
   static const String defaultKtuCatalogUrl =
       'https://katalog.ktu.edu.tr/program/9?sekme=genel-bilgi';
 
-  static const String defaultDepartment = 'Türk Dili ve Edebiyatı';
+  static const String defaultKtuExamPageUrl =
+      'https://www.ktu.edu.tr/bilgisayar/lisansdersvesinavprogramlari';
+
+  static const String defaultKtuScheduleSheetUrl =
+      'https://docs.google.com/spreadsheets/d/1ROX1drFoBJ1kb5-WjYnfC3pdxlLFL8N3nH69kHIsIsk/edit?gid=1285520077#gid=1285520077';
+
+  static const String defaultDepartment = 'Bilgisayar Mühendisliği';
 }

@@ -53,6 +53,18 @@ class _CoursesScreenState extends State<CoursesScreen> {
     }
   }
 
+  Future<void> _syncFromKtu() async {
+    final state = context.read<AppState>();
+    final msg = await state.syncFromKtuBilgisayar();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -63,10 +75,15 @@ class _CoursesScreenState extends State<CoursesScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-                Expanded(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
                   child: SegmentedButton<bool>(
                     segments: const [
                       ButtonSegment<bool>(
@@ -76,7 +93,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                       ),
                       ButtonSegment<bool>(
                         value: true,
-                        label: Text('Haftalık Program'),
+                        label: Text('Haftalık'),
                         icon: Icon(Icons.calendar_view_week_rounded, size: 17),
                       ),
                     ],
@@ -86,13 +103,48 @@ class _CoursesScreenState extends State<CoursesScreen> {
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
-                FilledButton.icon(
-                  onPressed: () => _openCourseDialog(),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Ders Ekle'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: state.busy ? null : _syncFromKtu,
+                      icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                      label: const Text('KTÜ\'den Çek'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _openCourseDialog(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Ders Ekle'),
+                    ),
+                  ],
                 ),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+            child: SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Tüm Sınıflar'),
+                    selected: state.selectedGrade == null,
+                    onSelected: (_) => state.setSelectedGrade(null),
+                  ),
+                  const SizedBox(width: 8),
+                  for (var g = 1; g <= 4; g++) ...[
+                    ChoiceChip(
+                      label: Text('$g. Sınıf'),
+                      selected: state.selectedGrade == g,
+                      onSelected: (_) => state.setSelectedGrade(g),
+                    ),
+                    if (g < 4) const SizedBox(width: 8),
+                  ],
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -222,6 +274,7 @@ class _CourseCard extends StatelessWidget {
                     if (course.room.isNotEmpty) course.room,
                     '${course.credits} Kredi',
                     '${course.weeklyHours} sa/hf',
+                    if (course.gradeLevel != null) '${course.gradeLevel}. Sınıf',
                   ].join(' • '),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -441,6 +494,7 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
   late final TextEditingController _maxAbsenceController;
 
   late String _colorHex;
+  int? _gradeLevel;
   late List<CourseSchedule> _schedules;
 
   @override
@@ -457,6 +511,7 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
     _maxAbsenceController =
         TextEditingController(text: '${e?.maxAbsenceHours ?? 12}');
     _colorHex = e?.colorHex ?? KtuColors.courseColorOptions.first;
+    _gradeLevel = e?.gradeLevel;
     _schedules = List<CourseSchedule>.from(e?.schedules ?? const []);
   }
 
@@ -509,6 +564,7 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
       credits: int.tryParse(_creditsController.text.trim()) ?? 3,
       weeklyHours: int.tryParse(_weeklyHoursController.text.trim()) ?? 3,
       maxAbsenceHours: int.tryParse(_maxAbsenceController.text.trim()) ?? 12,
+      gradeLevel: _gradeLevel,
       colorHex: _colorHex,
       schedules: _schedules,
     );
@@ -568,6 +624,24 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
                   decoration: const InputDecoration(
                     labelText: 'Öğretim Üyesi',
                   ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  value: _gradeLevel,
+                  decoration: const InputDecoration(
+                    labelText: 'Sınıf Seviyesi',
+                  ),
+                  items: const [
+                    DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Genel / Tüm Sınıflar'),
+                    ),
+                    DropdownMenuItem<int?>(value: 1, child: Text('1. Sınıf')),
+                    DropdownMenuItem<int?>(value: 2, child: Text('2. Sınıf')),
+                    DropdownMenuItem<int?>(value: 3, child: Text('3. Sınıf')),
+                    DropdownMenuItem<int?>(value: 4, child: Text('4. Sınıf')),
+                  ],
+                  onChanged: (val) => setState(() => _gradeLevel = val),
                 ),
                 const SizedBox(height: 12),
                 Row(

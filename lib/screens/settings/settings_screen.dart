@@ -1,8 +1,10 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/ktu_theme.dart';
+import '../../models/exam.dart';
 import '../../models/semester.dart';
 import '../../services/notification_service.dart';
 import '../../state/app_state.dart';
@@ -17,20 +19,87 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _catalogUrlController;
+  late final TextEditingController _scheduleSheetController;
+  late final TextEditingController _examPageController;
   bool _fetchingCatalog = false;
+  bool _syncingKtu = false;
 
   @override
   void initState() {
     super.initState();
-    _catalogUrlController = TextEditingController(
-      text: context.read<AppState>().catalogUrl,
-    );
+    final state = context.read<AppState>();
+    _catalogUrlController = TextEditingController(text: state.catalogUrl);
+    _scheduleSheetController =
+        TextEditingController(text: state.scheduleSheetUrl);
+    _examPageController = TextEditingController(text: state.examPageUrl);
   }
 
   @override
   void dispose() {
     _catalogUrlController.dispose();
+    _scheduleSheetController.dispose();
+    _examPageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _syncBilgisayarSchedule() async {
+    setState(() => _syncingKtu = true);
+    try {
+      final msg = await context.read<AppState>().syncFromKtuBilgisayar(
+            scheduleUrl: _scheduleSheetController.text,
+            examPageUrl: _examPageController.text,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _syncingKtu = false);
+    }
+  }
+
+  Future<void> _importExamFile() async {
+    final selectedType = await showDialog<ExamType>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('PDF / CSV Sınav Türü Seç'),
+        children: [
+          for (final t in const [
+            ExamType.vize,
+            ExamType.finalExam,
+            ExamType.butunleme,
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, t),
+              child: Text(t.label),
+            ),
+        ],
+      ),
+    );
+    if (selectedType == null || !mounted) return;
+
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const <String>['pdf', 'csv'],
+      withData: true,
+    );
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final file = picked.files.first;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+
+    final msg = await context.read<AppState>().importExamsFromFile(
+          bytes: bytes,
+          fileName: file.name,
+          examType: selectedType,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 5)),
+    );
   }
 
   Future<void> _fetchCatalog() async {
@@ -154,6 +223,90 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          // KTÜ Bilgisayar Ders & Sınav Programı
+          const SectionHeader(
+            title: 'KTÜ Bilgisayar Ders & Sınav Programı',
+            subtitle: 'Canlı Google Sheets (CSV) ve PDF ayrıştırma',
+          ),
+          const SizedBox(height: 10),
+          MinimalCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<int?>(
+                  value: state.selectedGrade,
+                  decoration: const InputDecoration(
+                    labelText: 'Aktif Sınıf Filtresi',
+                    prefixIcon: Icon(Icons.school_outlined),
+                  ),
+                  items: const [
+                    DropdownMenuItem<int?>(value: 1, child: Text('1. Sınıf')),
+                    DropdownMenuItem<int?>(value: 2, child: Text('2. Sınıf')),
+                    DropdownMenuItem<int?>(value: 3, child: Text('3. Sınıf')),
+                    DropdownMenuItem<int?>(value: 4, child: Text('4. Sınıf')),
+                    DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Tüm Sınıflar'),
+                    ),
+                  ],
+                  onChanged: (val) => state.setSelectedGrade(val),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _scheduleSheetController,
+                  decoration: const InputDecoration(
+                    labelText: 'Ders Programı (Google Sheets URL)',
+                    prefixIcon: Icon(Icons.table_chart_outlined),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _examPageController,
+                  decoration: const InputDecoration(
+                    labelText: 'Sınav Takvimi Sayfası URL',
+                    prefixIcon: Icon(Icons.event_note_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _syncingKtu ? null : _syncBilgisayarSchedule,
+                  icon: _syncingKtu
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.cloud_download_outlined, size: 18),
+                  label: const Text('Ders & Sınav Programını Canlı Çek'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: state.busy ? null : _importExamFile,
+                  icon: const Icon(Icons.upload_file_outlined, size: 18),
+                  label: const Text('Yerel PDF / CSV Sınav Takvimi Aktar'),
+                ),
+                if (state.lastSyncMessage != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: KtuColors.secondary.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      state.lastSyncMessage!,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

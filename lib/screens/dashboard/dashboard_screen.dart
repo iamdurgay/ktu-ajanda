@@ -71,9 +71,39 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ),
               if (activeSemester != null)
-                Chip(
-                  avatar: const Icon(Icons.calendar_today_rounded, size: 15),
-                  label: Text(activeSemester.statusLabel(now)),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    PopupMenuButton<int>(
+                      tooltip: 'Sınıf filtresi değiştir',
+                      onSelected: (val) =>
+                          state.setSelectedGrade(val == 0 ? null : val),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem<int>(value: 1, child: Text('1. Sınıf')),
+                        PopupMenuItem<int>(value: 2, child: Text('2. Sınıf')),
+                        PopupMenuItem<int>(value: 3, child: Text('3. Sınıf')),
+                        PopupMenuItem<int>(value: 4, child: Text('4. Sınıf')),
+                        PopupMenuItem<int>(
+                          value: 0,
+                          child: Text('Tüm Sınıflar'),
+                        ),
+                      ],
+                      child: Chip(
+                        avatar: const Icon(Icons.school_outlined, size: 15),
+                        label: Text(
+                          state.selectedGrade != null
+                              ? '${state.selectedGrade}. Sınıf'
+                              : 'Tümü',
+                        ),
+                      ),
+                    ),
+                    Chip(
+                      avatar:
+                          const Icon(Icons.calendar_today_rounded, size: 15),
+                      label: Text(activeSemester.statusLabel(now)),
+                    ),
+                  ],
                 ),
             ],
           ),

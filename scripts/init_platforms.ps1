@@ -25,6 +25,7 @@ foreach ($rel in $customFiles) {
 
 Write-Host "==> Flutter platform klasörleri oluşturuluyor (android, ios, windows, web)..." -ForegroundColor Cyan
 flutter create --platforms=android,ios,windows,web --org tr.edu.ktu --project-name ktu_ajanda .
+Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
 
 Write-Host "==> Özelleştirilmiş dosyalar geri yükleniyor..." -ForegroundColor Cyan
 foreach ($rel in $customFiles) {
@@ -45,7 +46,7 @@ if (Test-Path $gradleKts) {
     $content = Get-Content $gradleKts -Raw
     if ($content -notmatch "isCoreLibraryDesugaringEnabled") {
         $content = $content -replace "compileOptions\s*\{", "compileOptions {`n        isCoreLibraryDesugaringEnabled = true"
-        $content = $content + "`ndependencies {`n    coreLibraryDesugaring(`"com.android.tools:desugar_jdk_libs:2.0.4`")`n}`n"
+        $content = $content + "`ndependencies {`n    coreLibraryDesugaring(`"com.android.tools:desugar_jdk_libs:2.1.4`")`n}`n"
         $content = $content -replace "minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23"
         Set-Content -Path $gradleKts -Value $content -Encoding UTF8
     }
@@ -54,7 +55,7 @@ if (Test-Path $gradleKts) {
     $content = Get-Content $gradleGroovy -Raw
     if ($content -notmatch "coreLibraryDesugaringEnabled") {
         $content = $content -replace "compileOptions\s*\{", "compileOptions {`n        coreLibraryDesugaringEnabled true"
-        $content = $content + "`ndependencies {`n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'`n}`n"
+        $content = $content + "`ndependencies {`n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`n}`n"
         $content = $content -replace "minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23"
         $content = $content -replace "minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23"
         Set-Content -Path $gradleGroovy -Value $content -Encoding UTF8

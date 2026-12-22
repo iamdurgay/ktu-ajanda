@@ -27,7 +27,7 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text,
   full_name text not null default '',
-  department text not null default 'Türk Dili ve Edebiyatı',
+  department text not null default 'Bilgisayar Mühendisliği',
   catalog_url text not null default 'https://katalog.ktu.edu.tr/program/9?sekme=genel-bilgi',
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now())
@@ -150,6 +150,7 @@ create table if not exists public.courses (
   credits integer not null default 3 check (credits >= 0 and credits <= 30),
   weekly_hours integer not null default 3 check (weekly_hours >= 1 and weekly_hours <= 40),
   max_absence_hours integer not null default 12 check (max_absence_hours >= 0 and max_absence_hours <= 200),
+  grade_level integer check (grade_level is null or (grade_level between 1 and 4)),
   color_hex text not null default '#00406C',
   created_at timestamptz not null default timezone('utc', now())
 );

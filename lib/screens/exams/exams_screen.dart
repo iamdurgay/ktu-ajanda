@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -65,6 +66,66 @@ class _ExamsScreenState extends State<ExamsScreen> {
     }
   }
 
+  Future<void> _syncExamsFromKtu() async {
+    final msg = await context.read<AppState>().syncFromKtuBilgisayar();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
+
+  Future<void> _importExamFile() async {
+    final selectedType = await showDialog<ExamType>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('PDF / CSV Sınav Türü Seç'),
+        children: [
+          for (final t in const [
+            ExamType.vize,
+            ExamType.finalExam,
+            ExamType.butunleme,
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, t),
+              child: Text(t.label),
+            ),
+        ],
+      ),
+    );
+    if (selectedType == null || !mounted) return;
+
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const <String>['pdf', 'csv'],
+      withData: true,
+    );
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final file = picked.files.first;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Dosya okunamadı. Lütfen tekrar deneyin.')),
+      );
+      return;
+    }
+
+    final msg = await context.read<AppState>().importExamsFromFile(
+          bytes: bytes,
+          fileName: file.name,
+          examType: selectedType,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -85,51 +146,73 @@ class _ExamsScreenState extends State<ExamsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _FilterChip(
-                          label: 'Tümü',
-                          selected: _filter == 'all',
-                          onTap: () => setState(() => _filter = 'all'),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChip(
-                          label: 'Vize',
-                          selected: _filter == 'vize',
-                          onTap: () => setState(() => _filter = 'vize'),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChip(
-                          label: 'Final',
-                          selected: _filter == 'final',
-                          onTap: () => setState(() => _filter = 'final'),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChip(
-                          label: 'Bütünleme',
-                          selected: _filter == 'butunleme',
-                          onTap: () => setState(() => _filter = 'butunleme'),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChip(
-                          label: 'Quiz / Ödev',
-                          selected: _filter == 'other',
-                          onTap: () => setState(() => _filter = 'other'),
-                        ),
-                      ],
-                    ),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChip(
+                        label: 'Tümü',
+                        selected: _filter == 'all',
+                        onTap: () => setState(() => _filter = 'all'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Vize',
+                        selected: _filter == 'vize',
+                        onTap: () => setState(() => _filter = 'vize'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Final',
+                        selected: _filter == 'final',
+                        onTap: () => setState(() => _filter = 'final'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Bütünleme',
+                        selected: _filter == 'butunleme',
+                        onTap: () => setState(() => _filter = 'butunleme'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Quiz / Ödev',
+                        selected: _filter == 'other',
+                        onTap: () => setState(() => _filter = 'other'),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                FilledButton.icon(
-                  onPressed: () => _openExamDialog(),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Sınav Ekle'),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (state.selectedGrade != null)
+                      Chip(
+                        avatar: const Icon(Icons.school_outlined, size: 15),
+                        label: Text('${state.selectedGrade}. Sınıf'),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: state.busy ? null : _syncExamsFromKtu,
+                      icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                      label: const Text('Takvimi Çek'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: state.busy ? null : _importExamFile,
+                      icon: const Icon(Icons.upload_file_outlined, size: 18),
+                      label: const Text('PDF / CSV'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _openExamDialog(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Sınav Ekle'),
+                    ),
+                  ],
                 ),
               ],
             ),

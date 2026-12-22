@@ -107,6 +107,7 @@ class Course {
     this.credits = 3,
     this.weeklyHours = 3,
     this.maxAbsenceHours = 12,
+    this.gradeLevel,
     this.colorHex = '#00406C',
     this.schedules = const <CourseSchedule>[],
   });
@@ -120,6 +121,7 @@ class Course {
   final int credits;
   final int weeklyHours;
   final int maxAbsenceHours;
+  final int? gradeLevel; // 1..4 (opsiyonel)
   final String colorHex;
   final List<CourseSchedule> schedules;
 
@@ -146,6 +148,8 @@ class Course {
     int? credits,
     int? weeklyHours,
     int? maxAbsenceHours,
+    int? gradeLevel,
+    bool clearGradeLevel = false,
     String? colorHex,
     List<CourseSchedule>? schedules,
   }) {
@@ -159,6 +163,7 @@ class Course {
       credits: credits ?? this.credits,
       weeklyHours: weeklyHours ?? this.weeklyHours,
       maxAbsenceHours: maxAbsenceHours ?? this.maxAbsenceHours,
+      gradeLevel: clearGradeLevel ? null : (gradeLevel ?? this.gradeLevel),
       colorHex: colorHex ?? this.colorHex,
       schedules: schedules ?? this.schedules,
     );
@@ -185,6 +190,7 @@ class Course {
       credits: (json['credits'] as num?)?.toInt() ?? 3,
       weeklyHours: (json['weekly_hours'] as num?)?.toInt() ?? 3,
       maxAbsenceHours: (json['max_absence_hours'] as num?)?.toInt() ?? 12,
+      gradeLevel: (json['grade_level'] as num?)?.toInt(),
       colorHex: (json['color_hex'] as String?) ?? '#00406C',
       schedules: parsedSchedules,
     );
@@ -204,6 +210,7 @@ class Course {
       'credits': credits,
       'weekly_hours': weeklyHours,
       'max_absence_hours': maxAbsenceHours,
+      'grade_level': gradeLevel,
       'color_hex': colorHex,
     };
     if (userId != null) {

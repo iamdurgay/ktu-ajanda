@@ -7,29 +7,37 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/config/supabase_config.dart';
+import '../core/theme/ktu_theme.dart';
 import '../models/attendance_log.dart';
 import '../models/course.dart';
 import '../models/course_note.dart';
 import '../models/exam.dart';
 import '../models/semester.dart';
 import '../services/agenda_repository.dart';
+import '../services/ktu_bilgisayar_sync_service.dart';
 import '../services/ktu_catalog_service.dart';
 import '../services/notification_service.dart';
 
 class AppState extends ChangeNotifier {
   AppState({
     KtuCatalogService? catalogService,
+    KtuBilgisayarSyncService? syncService,
     NotificationService? notificationService,
   })  : _catalogService = catalogService ?? const KtuCatalogService(),
+        _syncService = syncService ?? const KtuBilgisayarSyncService(),
         _notificationService =
             notificationService ?? NotificationService.instance;
 
   final KtuCatalogService _catalogService;
+  final KtuBilgisayarSyncService _syncService;
   final NotificationService _notificationService;
   static const _uuid = Uuid();
 
   static const String _prefThemeKey = 'ktu_ajanda_theme_mode';
   static const String _prefCatalogUrlKey = 'ktu_ajanda_catalog_url';
+  static const String _prefScheduleSheetUrlKey = 'ktu_ajanda_schedule_sheet_url';
+  static const String _prefExamPageUrlKey = 'ktu_ajanda_exam_page_url';
+  static const String _prefSelectedGradeKey = 'ktu_ajanda_selected_grade';
   static const String _prefDemoModeKey = 'ktu_ajanda_demo_mode';
   static const String _prefNotificationsKey = 'ktu_ajanda_notifications';
 
@@ -38,12 +46,17 @@ class AppState extends ChangeNotifier {
 
   bool _initializing = true;
   bool _busy = false;
+  bool _refreshInFlight = false;
   bool _demoMode = false;
   bool _notificationsEnabled = true;
   ThemeMode _themeMode = ThemeMode.light;
+  int? _selectedGrade = 1; // null = Tümü, 1..4 = ilgili sınıf
   String _catalogUrl = SupabaseConfig.defaultKtuCatalogUrl;
+  String _scheduleSheetUrl = SupabaseConfig.defaultKtuScheduleSheetUrl;
+  String _examPageUrl = SupabaseConfig.defaultKtuExamPageUrl;
   String? _errorMessage;
   String? _lastCatalogMessage;
+  String? _lastSyncMessage;
 
   List<Semester> _semesters = const [];
   List<Course> _courses = const [];
@@ -60,9 +73,13 @@ class AppState extends ChangeNotifier {
   bool get isCloudActive => _repository.isCloud;
   bool get notificationsEnabled => _notificationsEnabled;
   ThemeMode get themeMode => _themeMode;
+  int? get selectedGrade => _selectedGrade;
   String get catalogUrl => _catalogUrl;
+  String get scheduleSheetUrl => _scheduleSheetUrl;
+  String get examPageUrl => _examPageUrl;
   String? get errorMessage => _errorMessage;
   String? get lastCatalogMessage => _lastCatalogMessage;
+  String? get lastSyncMessage => _lastSyncMessage;
 
   User? get currentUser {
     if (!SupabaseConfig.isConfigured) return null;
@@ -94,10 +111,18 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  List<Course> get activeCourses {
+  List<Course> get allActiveSemesterCourses {
     final sem = activeSemester;
     if (sem == null) return _courses;
     return _courses.where((c) => c.semesterId == sem.id).toList();
+  }
+
+  List<Course> get activeCourses {
+    final semCourses = allActiveSemesterCourses;
+    if (_selectedGrade == null) return semCourses;
+    return semCourses
+        .where((c) => c.gradeLevel == _selectedGrade || c.gradeLevel == null)
+        .toList();
   }
 
   Set<String> get _activeCourseIds =>
@@ -194,6 +219,16 @@ class AppState extends ChangeNotifier {
 
     _catalogUrl = prefs.getString(_prefCatalogUrlKey) ??
         SupabaseConfig.defaultKtuCatalogUrl;
+    _scheduleSheetUrl = prefs.getString(_prefScheduleSheetUrlKey) ??
+        SupabaseConfig.defaultKtuScheduleSheetUrl;
+    _examPageUrl = prefs.getString(_prefExamPageUrlKey) ??
+        SupabaseConfig.defaultKtuExamPageUrl;
+    if (prefs.containsKey(_prefSelectedGradeKey)) {
+      final storedGrade = prefs.getInt(_prefSelectedGradeKey) ?? 0;
+      _selectedGrade = storedGrade >= 1 && storedGrade <= 4 ? storedGrade : null;
+    } else {
+      _selectedGrade = 1;
+    }
     _notificationsEnabled = prefs.getBool(_prefNotificationsKey) ?? true;
     _demoMode = prefs.getBool(_prefDemoModeKey) ?? false;
 
@@ -341,6 +376,8 @@ class AppState extends ChangeNotifier {
 
   // --- Sync & Data Loading ---
   Future<void> refreshData() async {
+    if (_refreshInFlight) return;
+    _refreshInFlight = true;
     _setBusy(true);
     _errorMessage = null;
     try {
@@ -378,8 +415,358 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'Veriler yüklenemedi: $e';
     } finally {
+      _refreshInFlight = false;
       _setBusy(false);
     }
+  }
+
+  Future<void> setSelectedGrade(int? grade) async {
+    final normalized =
+        (grade != null && grade >= 1 && grade <= 4) ? grade : null;
+    _selectedGrade = normalized;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_prefSelectedGradeKey, normalized ?? 0);
+  }
+
+  /// Canlı KTÜ Google Sheets ders programı ve sınav takvimini çekip
+  /// mevcut kayıtları güncelleyerek (upsert) ekler.
+  Future<String> syncFromKtuBilgisayar({
+    int? grade,
+    bool useCurrentGrade = true,
+    String? scheduleUrl,
+    String? examPageUrl,
+  }) async {
+    final sem = activeSemester;
+    if (sem == null) {
+      const msg = 'Önce aktif bir dönem seçin.';
+      _lastSyncMessage = msg;
+      notifyListeners();
+      return msg;
+    }
+
+    final targetGrade = useCurrentGrade ? _selectedGrade : grade;
+    final cleanSheetUrl = (scheduleUrl ?? _scheduleSheetUrl).trim().isEmpty
+        ? SupabaseConfig.defaultKtuScheduleSheetUrl
+        : (scheduleUrl ?? _scheduleSheetUrl).trim();
+    final cleanExamUrl = (examPageUrl ?? _examPageUrl).trim().isEmpty
+        ? SupabaseConfig.defaultKtuExamPageUrl
+        : (examPageUrl ?? _examPageUrl).trim();
+
+    _scheduleSheetUrl = cleanSheetUrl;
+    _examPageUrl = cleanExamUrl;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefScheduleSheetUrlKey, cleanSheetUrl);
+    await prefs.setString(_prefExamPageUrlKey, cleanExamUrl);
+
+    _setBusy(true);
+    try {
+      final preview = await _syncService.fetchAll(
+        activeSemester: sem,
+        gradeFilter: targetGrade,
+        scheduleSheetUrl: cleanSheetUrl,
+        examPageUrl: cleanExamUrl,
+      );
+
+      final courseCounts = await _upsertParsedCourses(
+        sem: sem,
+        entries: preview.courses,
+      );
+      final examCounts = await _upsertParsedExams(
+        sem: sem,
+        entries: preview.exams,
+        defaultGrade: targetGrade,
+      );
+
+      if (_notificationsEnabled) {
+        await _notificationService.rescheduleAll(_exams, _courses);
+      }
+
+      final parts = <String>[
+        '${courseCounts.added} yeni ders, ${courseCounts.updated} ders güncellendi',
+        '${examCounts.added} yeni sınav, ${examCounts.updated} sınav güncellendi',
+      ];
+      var msg = parts.join(' • ');
+      if (preview.warnings.isNotEmpty) {
+        msg = '$msg (Uyarı: ${preview.warnings.first})';
+      }
+      _lastSyncMessage = msg;
+      return msg;
+    } catch (e) {
+      final msg = 'Senkronizasyon hatası: $e';
+      _lastSyncMessage = msg;
+      return msg;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// Kullanıcının seçtiği yerel PDF veya CSV dosyasından sınav tarihlerini ayrıştırıp günceller.
+  Future<String> importExamsFromFile({
+    required Uint8List bytes,
+    required String fileName,
+    required ExamType examType,
+  }) async {
+    final sem = activeSemester;
+    if (sem == null) {
+      const msg = 'Önce aktif bir dönem seçin.';
+      _lastSyncMessage = msg;
+      notifyListeners();
+      return msg;
+    }
+
+    _setBusy(true);
+    try {
+      final academicStartYear = sem.startDate.year;
+      final isPdf = fileName.toLowerCase().endsWith('.pdf');
+      var parsed = isPdf
+          ? KtuBilgisayarSyncService.parseExamSchedulePdfBytes(
+              bytes,
+              examType: examType,
+              academicStartYear: academicStartYear,
+            )
+          : KtuBilgisayarSyncService.parseExamScheduleCsv(
+              String.fromCharCodes(bytes),
+              examType: examType,
+              academicStartYear: academicStartYear,
+            );
+
+      // UTF-8 karakterlerin CSV içinde doğru okunması için yeniden decode et
+      if (!isPdf) {
+        final csvText = const Utf8Decoder(allowMalformed: true).convert(bytes);
+        parsed = KtuBilgisayarSyncService.parseExamScheduleCsv(
+          csvText,
+          examType: examType,
+          academicStartYear: academicStartYear,
+        );
+      }
+
+      if (parsed.isEmpty) {
+        final msg =
+            '$fileName içinde ${examType.label} sınavı ayrıştırılamadı.';
+        _lastSyncMessage = msg;
+        return msg;
+      }
+
+      // Aktif sınıf seçiliyse yalnızca ilgili sınıfın dersleriyle eşleştir.
+      final allowedCourses = activeCourses
+          .map((c) => KtuBilgisayarSyncService.normalizeCourseName(c.name))
+          .toSet();
+      if (_selectedGrade == 1) {
+        allowedCourses.addAll(<String>[
+          'turk dili i',
+          'turk dili ii',
+          'ataturk ilkeleri ve inkilap tarihi i',
+          'ataturk ilkeleri ve inkilap tarihi ii',
+          'kok turkce',
+        ]);
+      }
+
+      final filtered = (_selectedGrade != null && allowedCourses.isNotEmpty)
+          ? parsed
+              .where(
+                (e) => allowedCourses.contains(
+                  KtuBilgisayarSyncService.normalizeCourseName(e.courseName),
+                ),
+              )
+              .toList()
+          : parsed;
+
+      final counts = await _upsertParsedExams(
+        sem: sem,
+        entries: filtered,
+        defaultGrade: _selectedGrade,
+      );
+
+      if (_notificationsEnabled) {
+        await _notificationService.rescheduleAll(_exams, _courses);
+      }
+
+      final msg =
+          '$fileName aktarıldı: ${counts.added} yeni sınav, ${counts.updated} sınav güncellendi.';
+      _lastSyncMessage = msg;
+      return msg;
+    } catch (e) {
+      final msg = 'Dosya ayrıştırma hatası: $e';
+      _lastSyncMessage = msg;
+      return msg;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<({int added, int updated})> _upsertParsedCourses({
+    required Semester sem,
+    required List<ParsedCourseEntry> entries,
+  }) async {
+    var added = 0;
+    var updated = 0;
+    var colorIdx = _courses.length;
+
+    for (final entry in entries) {
+      final norm = KtuBilgisayarSyncService.normalizeCourseName(entry.name);
+      Course? existing;
+      for (final c in _courses) {
+        if (c.semesterId == sem.id &&
+            KtuBilgisayarSyncService.normalizeCourseName(c.name) == norm) {
+          existing = c;
+          break;
+        }
+      }
+
+      final courseId = existing?.id ?? _uuid.v4();
+      final newSchedules = entry.slots
+          .map(
+            (s) => CourseSchedule(
+              id: _uuid.v4(),
+              courseId: courseId,
+              dayOfWeek: s.dayOfWeek,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              room: s.section.isNotEmpty
+                  ? (s.room.isNotEmpty
+                      ? '${s.section} Şb. • ${s.room}'
+                      : '${s.section} Şb.')
+                  : s.room,
+            ),
+          )
+          .toList();
+
+      final maxAbsence = Course.calculateAbsenceLimit(
+        weeklyHours: entry.weeklyHours,
+        isLabOrApplied: false,
+      );
+
+      final toSave = existing != null
+          ? existing.copyWith(
+              room: entry.room.isNotEmpty ? entry.room : existing.room,
+              instructor: (existing.instructor.length > entry.instructor.length)
+                  ? existing.instructor
+                  : (entry.instructor.isNotEmpty
+                      ? entry.instructor
+                      : existing.instructor),
+              weeklyHours: entry.weeklyHours,
+              maxAbsenceHours: maxAbsence,
+              gradeLevel: entry.gradeLevel,
+              schedules: newSchedules,
+            )
+          : Course(
+              id: courseId,
+              semesterId: sem.id,
+              name: entry.name,
+              instructor: entry.instructor,
+              room: entry.room,
+              credits: entry.weeklyHours.clamp(2, 5),
+              weeklyHours: entry.weeklyHours,
+              maxAbsenceHours: maxAbsence,
+              gradeLevel: entry.gradeLevel,
+              colorHex: KtuColors.courseColorOptions[
+                  colorIdx++ % KtuColors.courseColorOptions.length],
+              schedules: newSchedules,
+            );
+
+      final saved = await _repository.upsertCourse(toSave);
+      final list = List<Course>.from(_courses);
+      final idx = list.indexWhere((c) => c.id == saved.id);
+      if (idx >= 0) {
+        list[idx] = saved;
+        updated++;
+      } else {
+        list.add(saved);
+        added++;
+      }
+      list.sort((a, b) => a.name.compareTo(b.name));
+      _courses = list;
+    }
+
+    return (added: added, updated: updated);
+  }
+
+  Future<({int added, int updated})> _upsertParsedExams({
+    required Semester sem,
+    required List<ParsedExamEntry> entries,
+    int? defaultGrade,
+  }) async {
+    var added = 0;
+    var updated = 0;
+    var colorIdx = _courses.length;
+
+    for (final entry in entries) {
+      final norm = KtuBilgisayarSyncService.normalizeCourseName(entry.courseName);
+      Course? course;
+      for (final c in _courses) {
+        if (c.semesterId == sem.id &&
+            KtuBilgisayarSyncService.normalizeCourseName(c.name) == norm) {
+          course = c;
+          break;
+        }
+      }
+
+      if (course == null) {
+        // 1. sınıf ortak dersleri (Türk Dili / Atatürk İlkeleri) otomatik oluştur.
+        if (defaultGrade == 1 &&
+            KtuBilgisayarSyncService.isGrade1CommonCourse(entry.courseName)) {
+          final created = Course(
+            id: _uuid.v4(),
+            semesterId: sem.id,
+            name: entry.courseName,
+            room: 'Uzem',
+            credits: 2,
+            weeklyHours: 2,
+            maxAbsenceHours: 8,
+            gradeLevel: 1,
+            colorHex: KtuColors.courseColorOptions[
+                colorIdx++ % KtuColors.courseColorOptions.length],
+          );
+          course = await _repository.upsertCourse(created);
+          _courses = <Course>[..._courses, course]
+            ..sort((a, b) => a.name.compareTo(b.name));
+        } else {
+          continue;
+        }
+      }
+
+      Exam? existingExam;
+      for (final e in _exams) {
+        if (e.courseId == course.id && e.examType == entry.examType) {
+          existingExam = e;
+          break;
+        }
+      }
+
+      final toSave = existingExam != null
+          ? existingExam.copyWith(
+              title: entry.title,
+              examDate: entry.examDate,
+              location: entry.location.isNotEmpty
+                  ? entry.location
+                  : existingExam.location,
+            )
+          : Exam(
+              id: _uuid.v4(),
+              courseId: course.id,
+              examType: entry.examType,
+              title: entry.title,
+              examDate: entry.examDate,
+              location: entry.location,
+              reminderDays: const <int>[7, 3, 1, 0],
+            );
+
+      final saved = await _repository.upsertExam(toSave);
+      final list = List<Exam>.from(_exams);
+      final idx = list.indexWhere((e) => e.id == saved.id);
+      if (idx >= 0) {
+        list[idx] = saved;
+        updated++;
+      } else {
+        list.add(saved);
+        added++;
+      }
+      list.sort((a, b) => a.examDate.compareTo(b.examDate));
+      _exams = list;
+    }
+
+    return (added: added, updated: updated);
   }
 
   // --- Settings ---
