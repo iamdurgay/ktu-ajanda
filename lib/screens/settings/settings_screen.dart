@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/config/supabase_config.dart';
 import '../../core/theme/ktu_theme.dart';
 import '../../models/exam.dart';
 import '../../models/semester.dart';
@@ -28,10 +29,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     final state = context.read<AppState>();
-    _catalogUrlController = TextEditingController(text: state.catalogUrl);
-    _scheduleSheetController =
-        TextEditingController(text: state.scheduleSheetUrl);
-    _examPageController = TextEditingController(text: state.examPageUrl);
+    _catalogUrlController = TextEditingController(
+      text: state.catalogUrl == SupabaseConfig.defaultKtuCatalogUrl
+          ? ''
+          : state.catalogUrl,
+    );
+    _scheduleSheetController = TextEditingController(
+      text: state.scheduleSheetUrl == SupabaseConfig.defaultKtuScheduleSheetUrl
+          ? ''
+          : state.scheduleSheetUrl,
+    );
+    _examPageController = TextEditingController(
+      text: state.examPageUrl == SupabaseConfig.defaultKtuExamPageUrl
+          ? ''
+          : state.examPageUrl,
+    );
   }
 
   @override
@@ -350,10 +362,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 22),
 
-          // KTÜ Bilgisayar Ders & Sınav Programı
+          // Ders & Sınav Programı
           const SectionHeader(
-            title: 'KTÜ Bilgisayar Ders & Sınav Programı',
-            subtitle: 'Canlı Google Sheets (CSV) ve PDF ayrıştırma',
+            title: 'Ders & Sınav Programı',
+            subtitle: 'Otomatik program çekme ve PDF / CSV aktarma',
           ),
           const SizedBox(height: 10),
           MinimalCard(
@@ -378,23 +390,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                   onChanged: (val) => state.setSelectedGrade(val),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _scheduleSheetController,
-                  decoration: const InputDecoration(
-                    labelText: 'Ders Programı (Google Sheets URL)',
-                    prefixIcon: Icon(Icons.table_chart_outlined),
+                const SizedBox(height: 8),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 10),
+                  title: const Text(
+                    'Özel Kaynak Bağlantıları (İsteğe Bağlı)',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
+                  children: [
+                    TextField(
+                      controller: _scheduleSheetController,
+                      decoration: const InputDecoration(
+                        labelText: 'Özel Ders Programı Bağlantısı',
+                        hintText: 'Varsayılan kaynak kullanılır',
+                        prefixIcon: Icon(Icons.table_chart_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _examPageController,
+                      decoration: const InputDecoration(
+                        labelText: 'Özel Sınav Takvimi Bağlantısı',
+                        hintText: 'Varsayılan kaynak kullanılır',
+                        prefixIcon: Icon(Icons.event_note_outlined),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _examPageController,
-                  decoration: const InputDecoration(
-                    labelText: 'Sınav Takvimi Sayfası URL',
-                    prefixIcon: Icon(Icons.event_note_outlined),
-                  ),
-                ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 FilledButton.icon(
                   onPressed: _syncingKtu ? null : _syncBilgisayarSchedule,
                   icon: _syncingKtu
@@ -434,9 +458,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 22),
 
-          // KTÜ Katalog ve Dönemler
+          // Akademik Takvim ve Dönemler
           SectionHeader(
-            title: 'KTÜ Katalog ve Akademik Takvim',
+            title: 'Akademik Takvim ve Dönemler',
             subtitle: 'Güz ve Bahar yarıyıl tarihleri',
             trailing: TextButton.icon(
               onPressed: () => _openSemesterDialog(),
@@ -449,14 +473,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
-                  controller: _catalogUrlController,
-                  decoration: const InputDecoration(
-                    labelText: 'KTÜ Katalog Bağlantısı',
-                    prefixIcon: Icon(Icons.link_rounded),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 10),
+                  title: const Text(
+                    'Özel Kaynak Bağlantısı (İsteğe Bağlı)',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
+                  children: [
+                    TextField(
+                      controller: _catalogUrlController,
+                      decoration: const InputDecoration(
+                        labelText: 'Özel Akademik Takvim Bağlantısı',
+                        hintText: 'Varsayılan kaynak kullanılır',
+                        prefixIcon: Icon(Icons.link_rounded),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
                 FilledButton.icon(
                   onPressed: _fetchingCatalog ? null : _fetchCatalog,
                   icon: _fetchingCatalog
@@ -469,7 +504,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         )
                       : const Icon(Icons.download_rounded, size: 18),
-                  label: const Text('KTÜ Katalogdan Çek / Güncelle'),
+                  label: const Text('Akademik Takvimi Güncelle'),
                 ),
                 if (state.lastCatalogMessage != null) ...[
                   const SizedBox(height: 10),

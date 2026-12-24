@@ -110,7 +110,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                     OutlinedButton.icon(
                       onPressed: state.busy ? null : _syncFromKtu,
                       icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                      label: const Text('KTÜ\'den Çek'),
+                      label: const Text('Programı Çek'),
                     ),
                     FilledButton.icon(
                       onPressed: () => _openCourseDialog(),
@@ -678,12 +678,12 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
                   spacing: 8,
                   children: [
                     ActionChip(
-                      label: const Text('KTÜ %30 Teorik',
+                      label: const Text('%30 Teorik',
                           style: TextStyle(fontSize: 11.5)),
                       onPressed: () => _applyKtuPreset(isLab: false),
                     ),
                     ActionChip(
-                      label: const Text('KTÜ %20 Uygulama',
+                      label: const Text('%20 Uygulama',
                           style: TextStyle(fontSize: 11.5)),
                       onPressed: () => _applyKtuPreset(isLab: true),
                     ),

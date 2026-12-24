@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -79,7 +80,7 @@ class KtuCatalogService {
         sourceUrl: url,
         semesters: defaultKtuSemesters(sourceUrl: url),
         message:
-            'Geçersiz katalog bağlantısı. Varsayılan KTÜ 2026-2027 tarihleri kullanıldı.',
+            'Geçersiz takvim bağlantısı. Varsayılan 2026-2027 akademik takvim tarihleri kullanıldı.',
         usedFallback: true,
       );
     }
@@ -105,12 +106,12 @@ class KtuCatalogService {
           sourceUrl: url,
           semesters: defaults,
           message:
-              'KTÜ katalog sunucusu HTTP ${response.statusCode} yanıtı verdi. KTÜ 2026-2027 varsayılan tarihleri yüklendi; Ayarlar bölümünden düzenleyebilirsiniz.',
+              'Akademik takvim sunucusu HTTP ${response.statusCode} yanıtı verdi. Varsayılan 2026-2027 dönem tarihleri yüklendi; Ayarlar bölümünden düzenleyebilirsiniz.',
           usedFallback: true,
         );
       }
 
-            final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+      final body = utf8.decode(response.bodyBytes, allowMalformed: true);
       final programTitle = extractProgramTitle(body) ??
           SupabaseConfig.defaultDepartment;
       final parsedSemesters = extractSemestersFromHtml(body, sourceUrl: url);
@@ -122,7 +123,7 @@ class KtuCatalogService {
           sourceUrl: url,
           semesters: parsedSemesters,
           message:
-              '$programTitle programından ${parsedSemesters.length} dönem tarihi başarıyla alındı.',
+              '${parsedSemesters.length} dönem tarihi başarıyla güncellendi.',
           usedFallback: false,
         );
       }
@@ -133,7 +134,7 @@ class KtuCatalogService {
         sourceUrl: url,
         semesters: defaults,
         message:
-            '$programTitle sayfasına erişildi ancak açık Güz/Bahar tarih aralığı bulunamadı. KTÜ 2026-2027 akademik takvim varsayılanları uygulandı.',
+            'Akademik takvim kaynağına erişildi ancak açık Güz/Bahar tarih aralığı bulunamadı. Varsayılan 2026-2027 dönem tarihleri uygulandı.',
         usedFallback: true,
       );
     } catch (_) {
@@ -143,7 +144,7 @@ class KtuCatalogService {
         sourceUrl: url,
         semesters: defaults,
         message:
-            'KTÜ katalog sunucusuna şu anda ulaşılamıyor (ağ veya protokol hatası). KTÜ 2026-2027 varsayılan tarihleri yüklendi; istediğiniz zaman manuel düzenleyebilirsiniz.',
+            'Akademik takvim sunucusuna şu anda ulaşılamıyor. Varsayılan 2026-2027 dönem tarihleri yüklendi; istediğiniz zaman manuel düzenleyebilirsiniz.',
         usedFallback: true,
       );
     }

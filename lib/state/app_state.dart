@@ -36,10 +36,12 @@ class AppState extends ChangeNotifier {
     KtuCatalogService? catalogService,
     KtuBilgisayarSyncService? syncService,
     NotificationService? notificationService,
+    bool initialPasswordRecovery = false,
   })  : _catalogService = catalogService ?? const KtuCatalogService(),
         _syncService = syncService ?? const KtuBilgisayarSyncService(),
         _notificationService =
-            notificationService ?? NotificationService.instance;
+            notificationService ?? NotificationService.instance,
+        _passwordRecoveryPending = initialPasswordRecovery;
 
   final KtuCatalogService _catalogService;
   final KtuBilgisayarSyncService _syncService;
@@ -68,6 +70,7 @@ class AppState extends ChangeNotifier {
   bool _refreshInFlight = false;
   bool _demoMode = false;
   bool _notificationsEnabled = true;
+  bool _passwordRecoveryPending = false;
   ThemeMode _themeMode = ThemeMode.light;
   int? _selectedGrade = 1; // null = Tümü, 1..4 = ilgili sınıf
   String? _pendingOtpEmail;
@@ -93,6 +96,7 @@ class AppState extends ChangeNotifier {
   bool get isDemoMode => _demoMode;
   bool get isCloudActive => _repository.isCloud;
   bool get notificationsEnabled => _notificationsEnabled;
+  bool get passwordRecoveryPending => _passwordRecoveryPending;
   ThemeMode get themeMode => _themeMode;
   int? get selectedGrade => _selectedGrade;
   String get catalogUrl => _catalogUrl;
@@ -282,12 +286,23 @@ class AppState extends ChangeNotifier {
       final client = Supabase.instance.client;
       _authSubscription?.cancel();
       _authSubscription = client.auth.onAuthStateChange.listen((data) {
+        if (data.event == AuthChangeEvent.passwordRecovery) {
+          _passwordRecoveryPending = true;
+          _demoMode = false;
+          notifyListeners();
+          return;
+        }
         final session = data.session;
         if (session != null) {
           _demoMode = false;
           _repository = SupabaseAgendaRepository(client);
-          refreshData();
+          if (_passwordRecoveryPending) {
+            notifyListeners();
+          } else {
+            refreshData();
+          }
         } else if (!_demoMode) {
+          _passwordRecoveryPending = false;
           _clearData();
           notifyListeners();
         }
@@ -296,10 +311,17 @@ class AppState extends ChangeNotifier {
       if (client.auth.currentSession != null) {
         _demoMode = false;
         _repository = SupabaseAgendaRepository(client);
-        await refreshData();
-      } else if (_demoMode) {
-        _repository = LocalAgendaRepository();
-        await refreshData();
+        if (!_passwordRecoveryPending) {
+          await refreshData();
+        }
+      } else {
+        if (_passwordRecoveryPending) {
+          _passwordRecoveryPending = false;
+        }
+        if (_demoMode) {
+          _repository = LocalAgendaRepository();
+          await refreshData();
+        }
       }
     } else {
       // Supabase anahtarları henüz verilmediyse demo modunu kullanıcı tetikleyebilir
@@ -530,13 +552,49 @@ class AppState extends ChangeNotifier {
       return 'Supabase yapılandırması bulunamadı.';
     }
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(email.trim());
+      await Supabase.instance.client.auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo: SupabaseConfig.webAppUrl,
+      );
       return null;
     } on AuthException catch (e) {
       return e.message;
     } catch (_) {
       return 'Şifre sıfırlama bağlantısı gönderilemedi.';
     }
+  }
+
+  Future<String?> completePasswordReset(String newPassword) async {
+    if (!SupabaseConfig.isConfigured) {
+      return 'Supabase yapılandırması bulunamadı.';
+    }
+    if (newPassword.length < 6) {
+      return 'Yeni şifre en az 6 karakter olmalı.';
+    }
+    _setBusy(true);
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(password: newPassword),
+      );
+      _passwordRecoveryPending = false;
+      _demoMode = false;
+      _repository = SupabaseAgendaRepository(Supabase.instance.client);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefDemoModeKey, false);
+      await refreshData();
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'Şifre güncellenemedi. Bağlantının süresi dolmuş olabilir, lütfen tekrar sıfırlama isteyin.';
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> cancelPasswordReset() async {
+    _passwordRecoveryPending = false;
+    await signOut();
   }
 
   Future<void> signOut() async {
@@ -764,7 +822,9 @@ class AppState extends ChangeNotifier {
       _lastSyncMessage = msg;
       return msg;
     } catch (e) {
-      final msg = 'Senkronizasyon hatası: $e';
+      final msg = isDiagnosticUser
+          ? 'Senkronizasyon hatası: ${e.toString().replaceAll(RegExp(r'https?://\S+'), '[kaynak]')}'
+          : 'Senkronizasyon sırasında bir bağlantı hatası oluştu.';
       _lastSyncMessage = msg;
       return msg;
     } finally {

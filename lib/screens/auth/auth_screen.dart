@@ -21,9 +21,13 @@ class _AuthScreenState extends State<AuthScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _otpController = TextEditingController();
+  final _newPasswordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
 
   bool _isRegister = false;
   bool _obscurePassword = true;
+  bool _obscureNewPassword = true;
+  bool _obscureConfirmPassword = true;
   bool _awaitingOtp = false;
   String _pendingEmail = '';
   int _resendSeconds = 0;
@@ -59,6 +63,8 @@ class _AuthScreenState extends State<AuthScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _otpController.dispose();
+    _newPasswordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -198,6 +204,43 @@ class _AuthScreenState extends State<AuthScreen> {
     });
   }
 
+  Future<void> _submitNewPassword() async {
+    final newPwd = _newPasswordController.text;
+    final confirmPwd = _confirmPasswordController.text;
+    if (newPwd.length < 6) {
+      setState(() {
+        _feedbackMessage = 'Yeni şifre en az 6 karakter olmalı.';
+        _feedbackIsError = true;
+      });
+      return;
+    }
+    if (newPwd != confirmPwd) {
+      setState(() {
+        _feedbackMessage = 'Girilen şifreler birbiriyle eşleşmiyor.';
+        _feedbackIsError = true;
+      });
+      return;
+    }
+
+    setState(() {
+      _feedbackMessage = null;
+      _feedbackIsError = false;
+    });
+
+    final err =
+        await context.read<AppState>().completePasswordReset(newPwd);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _feedbackMessage = err;
+        _feedbackIsError = true;
+      });
+    } else {
+      _newPasswordController.clear();
+      _confirmPasswordController.clear();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -272,13 +315,15 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                   MinimalCard(
                     padding: const EdgeInsets.all(22),
-                    child: _awaitingOtp
-                        ? _buildOtpView(state, theme)
-                        : _buildAuthFormView(state),
+                    child: state.passwordRecoveryPending
+                        ? _buildPasswordRecoveryView(state, theme)
+                        : _awaitingOtp
+                            ? _buildOtpView(state, theme)
+                            : _buildAuthFormView(state),
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    'Karadeniz Teknik Üniversitesi ders, sınav, devamsızlık ve notlarınız tek yerde.',
+                    'Ders programın, sınav geri sayımın, devamsızlık ve notların tek yerde.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -290,6 +335,114 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPasswordRecoveryView(AppState state, ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(
+          Icons.lock_reset_rounded,
+          size: 42,
+          color: KtuColors.secondary,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Yeni Şifre Belirle',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Yeni şifreni belirledikten sonra telefon, bilgisayar ve web '
+          'sürümünde aynı şifreyle giriş yapabilirsin.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            height: 1.45,
+          ),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: _newPasswordController,
+          obscureText: _obscureNewPassword,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: 'Yeni Şifre',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            suffixIcon: IconButton(
+              onPressed: () {
+                setState(() {
+                  _obscureNewPassword = !_obscureNewPassword;
+                });
+              },
+              icon: Icon(
+                _obscureNewPassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _confirmPasswordController,
+          obscureText: _obscureConfirmPassword,
+          onSubmitted: (_) => _submitNewPassword(),
+          decoration: InputDecoration(
+            labelText: 'Yeni Şifre (Tekrar)',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            suffixIcon: IconButton(
+              onPressed: () {
+                setState(() {
+                  _obscureConfirmPassword = !_obscureConfirmPassword;
+                });
+              },
+              icon: Icon(
+                _obscureConfirmPassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_feedbackMessage != null) ...[
+          _buildFeedbackBanner(),
+          const SizedBox(height: 12),
+        ],
+        FilledButton(
+          onPressed: state.busy ? null : _submitNewPassword,
+          child: state.busy
+              ? const SizedBox(
+                  height: 18,
+                  width: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Şifreyi Güncelle'),
+        ),
+        const SizedBox(height: 6),
+        TextButton(
+          onPressed: state.busy
+              ? null
+              : () async {
+                  _newPasswordController.clear();
+                  _confirmPasswordController.clear();
+                  setState(() {
+                    _feedbackMessage = null;
+                    _feedbackIsError = false;
+                  });
+                  await context.read<AppState>().cancelPasswordReset();
+                },
+          child: const Text('İptal Et ve Giriş Ekranına Dön'),
+        ),
+      ],
     );
   }
 
@@ -437,7 +590,7 @@ class _AuthScreenState extends State<AuthScreen> {
             textInputAction: TextInputAction.next,
             decoration: const InputDecoration(
               labelText: 'E-posta',
-              hintText: 'ogrenci@ktu.edu.tr',
+              hintText: 'ornek@eposta.com',
               prefixIcon: Icon(Icons.mail_outline_rounded),
             ),
             validator: (v) {

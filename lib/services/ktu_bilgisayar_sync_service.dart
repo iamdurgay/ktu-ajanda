@@ -787,6 +787,16 @@ class KtuBilgisayarSyncService {
 
     var courses = <ParsedCourseEntry>[];
     var exams = <ParsedExamEntry>[];
+    var webCorsWarned = false;
+
+    void addCorsWarning() {
+      if (!webCorsWarned) {
+        webCorsWarned = true;
+        warnings.add(
+          'Tarayıcı güvenlik kısıtlaması (CORS) nedeniyle canlı çekim Web sürümünde kısıtlı olabilir. Ders/sınav çekimini Android veya Windows uygulamasından yapabilir, Web üzerinde PDF/CSV aktarabilirsiniz.',
+        );
+      }
+    }
 
     try {
       // 1. Ders programı Google Sheets CSV
@@ -803,8 +813,14 @@ class KtuBilgisayarSyncService {
             'Ders programı tablosu HTTP ${res.statusCode} yanıtı verdi.',
           );
         }
-      } catch (e) {
-        warnings.add('Ders programı indirilemedi: $e');
+      } catch (_) {
+        if (kIsWeb) {
+          addCorsWarning();
+        } else {
+          warnings.add(
+            'Ders programı indirilemedi. İnternet bağlantınızı kontrol edin.',
+          );
+        }
       }
 
       // 2. Sınav takvimi sayfasındaki Vize / Final / Bütünleme bağlantıları
@@ -858,15 +874,23 @@ class KtuBilgisayarSyncService {
                   warnings.add('${src.label} tablosu indirilemedi (HTTP ${csvRes.statusCode}).');
                 }
               }
-            } catch (e) {
-              warnings.add('${src.label} ayrıştırılamadı: $e');
+            } catch (_) {
+              if (kIsWeb) {
+                addCorsWarning();
+              } else {
+                warnings.add('${src.label} ayrıştırılamadı.');
+              }
             }
           }
         } else {
           warnings.add('Sınav takvimi sayfası HTTP ${pageRes.statusCode} yanıtı verdi.');
         }
-      } catch (e) {
-        warnings.add('Sınav takvimi sayfasına erişilemedi: $e');
+      } catch (_) {
+        if (kIsWeb) {
+          addCorsWarning();
+        } else {
+          warnings.add('Sınav takvimi kaynağına şu anda erişilemedi.');
+        }
       }
     } finally {
       if (shouldClose) client.close();

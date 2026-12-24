@@ -17,6 +17,8 @@ class SupabaseConfig {
 
   static const String storageBucket = 'note-attachments';
 
+  static const String webAppUrl = 'https://iamdurgay.github.io/ktu-ajanda/';
+
   static const String defaultKtuCatalogUrl =
       'https://katalog.ktu.edu.tr/program/9?sekme=genel-bilgi';
 

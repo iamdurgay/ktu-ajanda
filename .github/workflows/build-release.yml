@@ -8,6 +8,12 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: '3.29.3'
@@ -113,7 +119,8 @@ jobs:
           if [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_ANON_KEY:-}" ]; then
             DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
           fi
-          flutter build web --release $DART_DEFINES
+          flutter build web --release --base-href "/ktu-ajanda/" $DART_DEFINES
+          touch build/web/.nojekyll
           cd build/web && zip -r ../../universite-ajandam-web.zip .
 
       - name: Android APK yükle
@@ -127,6 +134,25 @@ jobs:
         with:
           name: universite-ajandam-web
           path: universite-ajandam-web.zip
+
+      - name: GitHub Pages paketini yükle
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy-pages:
+    name: GitHub Pages Yayınla
+    needs: [ build-android-and-web ]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages üzerinde yayınla
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   build-windows:
     name: Windows Desktop EXE

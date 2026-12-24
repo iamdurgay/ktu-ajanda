@@ -203,7 +203,7 @@ class _AppShellState extends State<AppShell> {
                     KtuLogoMark(size: 40),
                     SizedBox(height: 6),
                     Text(
-                      'KTÜ',
+                      'AJANDA',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,

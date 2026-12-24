@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -18,16 +19,25 @@ Future<void> main() async {
 
   await NotificationService.instance.init();
 
+  final initialPasswordRecovery = kIsWeb &&
+      (Uri.base.fragment.contains('type=recovery') ||
+          Uri.base.queryParameters['type'] == 'recovery');
+
   if (SupabaseConfig.isConfigured) {
     await Supabase.initialize(
       url: SupabaseConfig.supabaseUrl,
       publishableKey: SupabaseConfig.supabaseAnonKey,
+      authOptions: const FlutterAuthClientOptions(
+        authFlowType: AuthFlowType.implicit,
+      ),
     );
   }
 
   runApp(
     ChangeNotifierProvider<AppState>(
-      create: (_) => AppState()..initialize(),
+      create: (_) => AppState(
+        initialPasswordRecovery: initialPasswordRecovery,
+      )..initialize(),
       child: const KtuAjandaApp(),
     ),
   );
